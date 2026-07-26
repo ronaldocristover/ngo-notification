@@ -1,6 +1,9 @@
-# Go build output
+# Go build and test artifacts
 bin/
 *.exe
+*.out
+*.test
+*.prof
 
 # Shared global ignore baseline
 # Operating systems
