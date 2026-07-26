@@ -1,0 +1,59 @@
+.git
+.gitignore
+.vscode
+.idea
+*.md
+Dockerfile
+docker-compose*.yml
+.env
+.env.*
+
+bin/
+coverage/
+*.out
+
+# Shared global ignore baseline
+# Operating systems
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editors and local tooling
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+!.env.example
+!.env.sample
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Logs and temporary files
+*.log
+logs/
+tmp/
+temp/
+.cache/
+
+# Test and coverage output
+coverage/
+.coverage
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Dependency and build output
+node_modules/
+vendor/
+dist/
+build/
+target/
+__pycache__/
+*.py[cod]
+
+# Local containers
+docker-data/
+.docker/

@@ -1,0 +1,13 @@
+image: golang:1.26
+
+pipelines:
+  default:
+    - step:
+        name: Lint, Test, Build
+        caches:
+          - go
+        script:
+          - go mod download
+          - go vet ./...
+          - go test ./... -count=1
+          - go build -o /dev/null ./cmd/server/
