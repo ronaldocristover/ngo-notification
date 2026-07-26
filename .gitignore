@@ -1,3 +1,10 @@
+# Production secrets and data
+certs/
+secrets/
+data/
+*.pid
+*.old
+
 # Go build and test artifacts
 bin/
 *.exe

@@ -14,6 +14,24 @@ Multi-tenant email notification service with pluggable providers (SendGrid, SMTP
 - **Observability** — Structured JSON logging (`slog`), Request ID tracing, OpenTelemetry-ready, Prometheus metrics endpoint
 - **Secure by default** — Distroless Docker image, non-root, read-only filesystem, no privileges
 
+## Documentation
+
+Full documentation is available in the [`docs/`](docs/) directory:
+
+- [Architecture Overview](docs/flow/architecture.md) — System components and data flow diagrams
+- [Request Lifecycle](docs/flow/request-lifecycle.md) — Step-by-step walkthrough of every endpoint
+- [Database Schema](docs/flow/database-schema.md) — Tables, indexes, relationships
+
+## API Testing with Bruno
+
+Import the [`docs/bruno/`](docs/bruno/) folder into [Bruno](https://www.usebruno.com/) to explore every endpoint with pre-configured requests and environment variables.
+
+```bash
+# Open the collection in Bruno:
+# File → Open Collection → select docs/bruno/
+# Then select "Local" environment from the dropdown
+```
+
 ## Architecture
 
 ```
@@ -76,13 +94,41 @@ make dev
 
 ## API
 
+### Health Check
+
+```http
+GET /health
+```
+
+Response `200 OK`:
+```json
+{ "status": "ok" }
+```
+
 ### Send Email
 
 ```http
 POST /api/v1/send
 X-API-Key: <tenant-api-key>
 Content-Type: application/json
+```
 
+**Request Body:**
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `to` | `[]string` | Yes | Recipient email addresses |
+| `cc` | `[]string` | No | CC recipients |
+| `bcc` | `[]string` | No | BCC recipients |
+| `subject` | `string` | Yes | Email subject line |
+| `html_body` | `string` | No | HTML email body |
+| `plain_body` | `string` | No | Plain text email body |
+| `from_name` | `string` | No | Sender name (defaults to tenant name) |
+| `template_id` | `string` | No | SendGrid dynamic template ID |
+| `template_data` | `object` | No | Template variables |
+| `provider` | `string` | No | Force a provider (`sendgrid`, `smtp`, `mock`) |
+
+```json
 {
   "to": ["user@example.com"],
   "cc": ["cc@example.com"],
@@ -96,13 +142,41 @@ Content-Type: application/json
 }
 ```
 
-Response:
+**Responses:**
+
+| Status | Code | Description |
+|--------|------|-------------|
+| Accepted | `200` | Email queued and sent |
+| Bad Request | `400` | Invalid body or missing required fields |
+| Unauthorized | `401` | Missing or invalid API key |
+| Forbidden | `403` | Tenant is inactive |
+| Internal Error | `500` | Provider failure or internal error |
+
+Success `200`:
 ```json
 {
   "status": "accepted",
   "message_id": "sg_xxxx",
   "provider": "sendgrid"
 }
+```
+
+Error `400`:
+```json
+{ "error": "to and subject are required" }
+```
+
+Error `401`:
+```json
+{ "error": "missing X-API-Key header" }
+```
+```json
+{ "error": "invalid API key" }
+```
+
+Error `403`:
+```json
+{ "error": "tenant is inactive" }
 ```
 
 ### Check Status
@@ -112,7 +186,13 @@ GET /api/v1/emails/:message_id
 X-API-Key: <tenant-api-key>
 ```
 
-Response:
+**Path Parameters:**
+
+| Parameter | Description |
+|-----------|-------------|
+| `message_id` | The message ID returned from the send response |
+
+Success `200`:
 ```json
 {
   "status": "delivered",
@@ -120,26 +200,60 @@ Response:
 }
 ```
 
-### Health
+Possible status values: `accepted`, `delivered`, `bounce`, `drop`, `deferred`, `open`, `click`, `spam_report`
 
-```http
-GET /health
+Not Found `404`:
+```json
+{ "error": "email not found" }
 ```
 
 ## Providers
 
-| Provider | Config | Use Case |
-|----------|--------|----------|
+| Provider | Config Fields | Use Case |
+|----------|---------------|----------|
 | `sendgrid` | `api_key`, `from_email`, `from_name`, `template_id` | Production |
 | `smtp` | `host`, `port`, `from_email`, `api_key` (password) | Local dev (MailHog) |
-| `mock` | — | Unit test |
+| `mock` | — | Unit tests |
 
-Switch provider via database:
+### Configuring a Provider
+
+Providers are configured per-tenant in the `tenant_providers` table. Each tenant can have multiple providers; one can be marked as `is_default`.
+
 ```sql
-UPDATE tenant_providers
-SET provider_name = 'sendgrid',
-    config = '{"api_key":"SG.xxx","from_email":"noreply@domain.com","from_name":"MyApp"}'
-WHERE tenant_id = '<tenant_id>';
+-- Add SendGrid provider
+INSERT INTO tenant_providers (tenant_id, provider_name, config, is_default)
+VALUES (
+  't1000000-0000-0000-0000-000000000001',
+  'sendgrid',
+  '{"api_key":"SG.xxxxx","from_email":"noreply@domain.com","from_name":"MyApp"}',
+  true
+);
+
+-- Add SMTP provider for testing
+INSERT INTO tenant_providers (tenant_id, provider_name, config, is_default)
+VALUES (
+  't1000000-0000-0000-0000-000000000001',
+  'smtp',
+  '{"host":"mailhog","port":"1025","from_email":"noreply@domain.com","api_key":""}',
+  false
+);
+```
+
+### Provider Selection
+
+When sending an email, the engine selects the provider in this order:
+
+1. **Explicit** — If the request includes `"provider": "sendgrid"`, use that provider config
+2. **Default** — If a provider is marked `is_default = true`, use it
+3. **First** — Use the first provider config found for the tenant
+
+### Encryption
+
+In production, provider API keys should be stored encrypted in the `config_encrypted` column (BYTEA, AES-256-GCM). Set the `ENCRYPTION_KEY` environment variable to enable automatic decryption at read time. Without it, the app falls back to the plaintext `config` JSONB column.
+
+```bash
+# Generate a 32-byte encryption key
+openssl rand -hex 32
 ```
 
 ## Configuration
@@ -151,10 +265,7 @@ WHERE tenant_id = '<tenant_id>';
 | `LOG_LEVEL` | `info` | Log level (debug/info/warn/error) |
 | `ENCRYPTION_KEY` | — | Hex-encoded 32-byte AES key untuk encrypt provider config |
 
-Generate encryption key:
-```bash
-openssl rand -hex 32
-```
+
 
 ## Docker
 
@@ -211,9 +322,41 @@ pkg/errs/        — Common errors
 
 ## Webhook
 
-SendGrid Event Webhook → `POST /webhooks/sendgrid`
+SendGrid forwards delivery events to `POST /webhooks/sendgrid`.
 
-Setup di SendGrid Dashboard: **Settings → Mail Settings → Event Webhook**
-- HTTP Post URL: `https://your-host.com/webhooks/sendgrid`
-- Select events: delivered, bounce, dropped, open, click, spam_report
-- Enable signed webhook (ECDSA) for security
+### Event Mapping
+
+| SendGrid Event | Status Stored | Description |
+|----------------|---------------|-------------|
+| `delivered` | `delivered` | Email successfully delivered |
+| `bounce` | `bounce` | Email bounced |
+| `dropped` | `drop` | SendGrid dropped the email |
+| `deferred` | `deferred` | Temporary delivery failure |
+| `open` | `open` | Recipient opened the email |
+| `click` | `click` | Recipient clicked a link |
+| `spam_report` | `spam_report` | Recipient marked as spam |
+
+### Setup Instructions
+
+1. Go to **Settings → Mail Settings → Event Webhook** in your SendGrid dashboard
+2. Set **HTTP Post URL** to `https://your-host.com/webhooks/sendgrid`
+3. Select events: delivered, bounce, dropped, deferred, open, click, spam_report
+4. Enable **Signed Event Webhook** (ECDSA) for authenticity verification
+5. Click **Save**
+
+### Payload Example
+
+```json
+[
+  {
+    "email": "user@example.com",
+    "event": "delivered",
+    "sg_event_id": "sg-event-001",
+    "timestamp": 1710000000,
+    "smtp-id": "<14c5d75ce93.dfd.64b469@localhost>",
+    "category": "notification"
+  }
+]
+```
+
+> The webhook maps `sg_event_id` to the `message_id` column in `email_logs` and updates the status.

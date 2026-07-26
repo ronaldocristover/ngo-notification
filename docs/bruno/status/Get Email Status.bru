@@ -1,0 +1,11 @@
+meta {
+  name: Get Email Status
+  method: GET
+  url: {{base_url}}/api/v1/emails/{{message_id}}
+  seq: 4
+}
+
+headers {
+  X-API-Key: {{api_key}}
+  Content-Type: application/json
+}

@@ -1,0 +1,10 @@
+{
+  "version": "1",
+  "name": "Notification Service",
+  "type": "collection",
+  "ignore": ["node_modules", ".git"],
+  "presets": {
+    "requestType": "http",
+    "requestUrl": "{{base_url}}"
+  }
+}

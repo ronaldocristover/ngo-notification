@@ -1,0 +1,20 @@
+meta {
+  name: Send Email (SMTP)
+  method: POST
+  url: {{base_url}}/api/v1/send
+  seq: 3
+}
+
+headers {
+  X-API-Key: {{api_key}}
+  Content-Type: application/json
+}
+
+body {
+  {
+    "to": ["user@example.com"],
+    "subject": "Hello from SMTP",
+    "html_body": "<h1>Test</h1>",
+    "provider": "smtp"
+  }
+}

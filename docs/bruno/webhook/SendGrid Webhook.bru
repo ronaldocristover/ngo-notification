@@ -1,0 +1,36 @@
+meta {
+  name: SendGrid Webhook
+  method: POST
+  url: {{base_url}}/webhooks/sendgrid
+  seq: 5
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body {
+  [
+    {
+      "email": "user@example.com",
+      "event": "delivered",
+      "sg_event_id": "sg-event-001",
+      "timestamp": 1710000000,
+      "smtp-id": "<14c5d75ce93.dfd.64b469@localhost.localdomain>",
+      "category": "notification"
+    },
+    {
+      "email": "user@example.com",
+      "event": "open",
+      "sg_event_id": "sg-event-002",
+      "timestamp": 1710000060
+    },
+    {
+      "email": "user@example.com",
+      "event": "click",
+      "sg_event_id": "sg-event-003",
+      "timestamp": 1710000120,
+      "url": "https://example.com/confirm"
+    }
+  ]
+}

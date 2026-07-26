@@ -1,0 +1,25 @@
+meta {
+  name: Send Email
+  method: POST
+  url: {{base_url}}/api/v1/send
+  seq: 2
+}
+
+headers {
+  X-API-Key: {{api_key}}
+  Content-Type: application/json
+}
+
+body {
+  {
+    "to": ["user@example.com"],
+    "cc": ["cc@example.com"],
+    "bcc": ["bcc@example.com"],
+    "subject": "Welcome!",
+    "html_body": "<h1>Welcome</h1>",
+    "plain_body": "Welcome",
+    "template_id": "d-abc123",
+    "template_data": {"name": "Budi"},
+    "provider": "sendgrid"
+  }
+}

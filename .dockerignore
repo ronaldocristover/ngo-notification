@@ -1,12 +1,17 @@
 .git
 .gitignore
 .github/
+docs/
+Makefile
+PLAN.md
 bitbucket-pipelines.yml
 *.md
 Dockerfile
 docker-compose*.yml
 bin/
 coverage/
+certs/
+data/
 *.out
 *.test
 *.prof
