@@ -4,7 +4,7 @@ import (
     "context"
     "fmt"
 
-    "github.com/ronaldo/notification-svc/internal/domain"
+    "ngo-notification/internal/domain"
 )
 
 type MockProvider struct {

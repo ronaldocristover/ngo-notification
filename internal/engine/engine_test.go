@@ -6,9 +6,9 @@ import (
     "testing"
     "time"
 
-    "github.com/ronaldo/notification-svc/internal/domain"
-    "github.com/ronaldo/notification-svc/internal/engine"
-    "github.com/ronaldo/notification-svc/internal/provider"
+    "ngo-notification/internal/domain"
+    "ngo-notification/internal/engine"
+    "ngo-notification/internal/provider"
 )
 
 func TestEngine_Send_Success(t *testing.T) {

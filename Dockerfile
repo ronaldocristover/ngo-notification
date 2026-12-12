@@ -23,7 +23,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # ── Runtime Stage ────────────────────────────────────────────
 FROM gcr.io/distroless/static-debian12:nonroot
 
-LABEL org.opencontainers.image.source="https://github.com/ronaldo/notification-svc"
+LABEL org.opencontainers.image.source="https://ngo-notification"
 LABEL org.opencontainers.image.description="Notification Service"
 
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt

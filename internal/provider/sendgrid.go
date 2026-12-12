@@ -8,7 +8,7 @@ import (
     sg "github.com/sendgrid/sendgrid-go"
     "github.com/sendgrid/sendgrid-go/helpers/mail"
 
-    "github.com/ronaldo/notification-svc/internal/domain"
+    "ngo-notification/internal/domain"
 )
 
 type SendGridProvider struct{}

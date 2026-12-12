@@ -7,9 +7,9 @@ import (
     "time"
 
     "github.com/google/uuid"
-    "github.com/ronaldo/notification-svc/internal/domain"
-    "github.com/ronaldo/notification-svc/internal/provider"
-    "github.com/ronaldo/notification-svc/internal/repository"
+    "ngo-notification/internal/domain"
+    "ngo-notification/internal/provider"
+    "ngo-notification/internal/repository"
 )
 
 type Engine struct {

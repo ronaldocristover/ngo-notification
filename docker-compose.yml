@@ -1,5 +1,3 @@
-version: "3.9"
-
 services:
   postgres:
     image: postgres:16-alpine
@@ -24,19 +22,36 @@ services:
       - "1025:1025"
     restart: unless-stopped
 
+  nats:
+    image: nats:2.10-alpine
+    command: ["-js", "-m", "8222"]
+    ports:
+      # Host 4223 avoids clashing with an existing master-be NATS on 4222.
+      - "4223:4222"
+      - "8223:8222"
+    restart: unless-stopped
+
   app:
     build:
       context: .
       dockerfile: Dockerfile
     ports:
-      - "${PORT:-8080}:8080"
+      # Host 8088 avoids clashing with master-be portal on 8080.
+      - "${PORT:-8088}:8080"
     environment:
       PORT: 8080
       DATABASE_URL: postgres://notification:${DB_PASSWORD:-notification}@postgres:5432/notification_svc?sslmode=disable
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Prefer shared master-be NATS (compose.dev nats on host :4222). Override with
+      # NATS_URL=nats://nats:4222 to use the local nats service in this compose file.
+      NATS_URL: ${NATS_URL:-nats://host.docker.internal:4222}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
+      mailhog:
+        condition: service_started
     restart: unless-stopped
     cap_drop:
       - ALL

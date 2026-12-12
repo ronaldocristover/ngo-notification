@@ -5,8 +5,8 @@ import (
     "log/slog"
     "time"
 
-    "github.com/ronaldo/notification-svc/internal/engine"
-    "github.com/ronaldo/notification-svc/internal/repository"
+    "ngo-notification/internal/engine"
+    "ngo-notification/internal/repository"
 )
 
 type Worker struct {

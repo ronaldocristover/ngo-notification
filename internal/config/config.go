@@ -6,19 +6,21 @@ import (
 )
 
 type Config struct {
-    Port           int
-    DatabaseURL    string
-    LogLevel       string
-    EncryptionKey  string
+	Port          int
+	DatabaseURL   string
+	LogLevel      string
+	EncryptionKey string
+	NATSURL       string
 }
 
 func Load() Config {
-    return Config{
-        Port:           getEnvInt("PORT", 8080),
-        DatabaseURL:    getEnv("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/notification_svc?sslmode=disable"),
-        LogLevel:       getEnv("LOG_LEVEL", "info"),
-        EncryptionKey:  getEnv("ENCRYPTION_KEY", ""),
-    }
+	return Config{
+		Port:          getEnvInt("PORT", 8080),
+		DatabaseURL:   getEnv("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/notification_svc?sslmode=disable"),
+		LogLevel:      getEnv("LOG_LEVEL", "info"),
+		EncryptionKey: getEnv("ENCRYPTION_KEY", ""),
+		NATSURL:       getEnv("NATS_URL", ""),
+	}
 }
 
 func getEnv(key, fallback string) string {

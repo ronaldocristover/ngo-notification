@@ -1,25 +1,28 @@
 package api
 
 import (
-    "time"
+	"time"
 
-    "github.com/gofiber/fiber/v2"
-    "github.com/ronaldo/notification-svc/internal/api/ctxkey"
-    "github.com/ronaldo/notification-svc/internal/domain"
-    "github.com/ronaldo/notification-svc/internal/engine"
-    "github.com/ronaldo/notification-svc/internal/repository"
+	"github.com/gofiber/fiber/v2"
+	"ngo-notification/internal/api/ctxkey"
+	"ngo-notification/internal/domain"
+	"ngo-notification/internal/engine"
+	"ngo-notification/internal/intake"
+	"ngo-notification/internal/repository"
 )
 
 type Handler struct {
-    engine       *engine.Engine
-    emailLogRepo repository.EmailLogRepository
+	engine       *engine.Engine
+	emailLogRepo repository.EmailLogRepository
+	intake       *intake.Processor
 }
 
-func NewHandler(engine *engine.Engine, emailLogRepo repository.EmailLogRepository) *Handler {
-    return &Handler{
-        engine:       engine,
-        emailLogRepo: emailLogRepo,
-    }
+func NewHandler(eng *engine.Engine, emailLogRepo repository.EmailLogRepository, proc *intake.Processor) *Handler {
+	return &Handler{
+		engine:       eng,
+		emailLogRepo: emailLogRepo,
+		intake:       proc,
+	}
 }
 
 func (h *Handler) Send(c *fiber.Ctx) error {

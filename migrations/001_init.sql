@@ -48,13 +48,15 @@ CREATE TABLE email_logs (
 CREATE INDEX idx_email_logs_message_id ON email_logs (message_id);
 CREATE INDEX idx_email_logs_tenant ON email_logs (tenant_id, created_at DESC);
 
--- Seed: tenant default + provider
+-- Seed: tenant default + SMTP → MailHog for local development
 INSERT INTO tenants (id, name, api_key) VALUES
-    ('t1000000-0000-0000-0000-000000000001', 'Default App', 'test-api-key-123');
+    ('11000000-0000-0000-0000-000000000001', 'Default App', 'dev-notify-key');
 
 INSERT INTO tenant_providers (tenant_id, provider_name, config, is_default) VALUES
-    ('t1000000-0000-0000-0000-000000000001', 'mock', '{
+    ('11000000-0000-0000-0000-000000000001', 'smtp', '{
         "api_key": "",
-        "from_email": "noreply@example.com",
-        "from_name": "Notification Service"
+        "from_email": "noreply@ngo.local",
+        "from_name": "NGO",
+        "host": "mailhog",
+        "port": "1025"
     }', true);

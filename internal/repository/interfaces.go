@@ -4,7 +4,7 @@ import (
     "context"
     "time"
 
-    "github.com/ronaldo/notification-svc/internal/domain"
+    "ngo-notification/internal/domain"
 )
 
 type TenantRepository interface {

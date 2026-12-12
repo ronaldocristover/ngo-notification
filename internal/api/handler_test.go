@@ -9,9 +9,9 @@ import (
     "time"
 
     "github.com/gofiber/fiber/v2"
-    "github.com/ronaldo/notification-svc/internal/domain"
-    "github.com/ronaldo/notification-svc/internal/engine"
-    "github.com/ronaldo/notification-svc/internal/provider"
+    "ngo-notification/internal/domain"
+    "ngo-notification/internal/engine"
+    "ngo-notification/internal/provider"
 )
 
 func TestHealthEndpoint(t *testing.T) {

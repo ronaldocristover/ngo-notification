@@ -7,7 +7,7 @@ import (
     "time"
 
     "github.com/jackc/pgx/v5/pgxpool"
-    "github.com/ronaldo/notification-svc/internal/domain"
+    "ngo-notification/internal/domain"
 )
 
 type OutboxRepo struct {

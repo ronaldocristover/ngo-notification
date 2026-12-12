@@ -6,8 +6,8 @@ import (
     "fmt"
 
     "github.com/jackc/pgx/v5/pgxpool"
-    "github.com/ronaldo/notification-svc/internal/crypto"
-    "github.com/ronaldo/notification-svc/internal/domain"
+    "ngo-notification/internal/crypto"
+    "ngo-notification/internal/domain"
 )
 
 type TenantRepo struct {

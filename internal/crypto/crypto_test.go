@@ -3,7 +3,7 @@ package crypto_test
 import (
     "testing"
 
-    "github.com/ronaldo/notification-svc/internal/crypto"
+    "ngo-notification/internal/crypto"
 )
 
 func TestEncryptDecrypt_RoundTrip(t *testing.T) {

@@ -54,24 +54,34 @@ SendGrid Webhook:
 ## Prerequisites
 
 - **Go 1.26+**
-- **Docker + Docker Compose** (for local Postgres + MailHog)
+- **Docker + Docker Compose** (for local Postgres + MailHog + NATS)
 - **PostgreSQL 16** (if running without Docker)
 
 ## Quick Start
 
 ```bash
-# 1. Start all services
+# 1. Start Postgres, MailHog, NATS, and this service
 docker compose up -d
 
-# 2. Test send email
-curl -H "X-API-Key: test-api-key-123" \
+# 2. Master-be style intake (same body the worker publishes on NATS)
+# Host ports: app :8088, MailHog UI :8025, NATS :4223 (compose maps away from master-be defaults)
+curl -X POST http://localhost:8088/v1/notifications \
+  -H "X-API-Key: dev-notify-key" \
+  -H "Idempotency-Key: demo-1" \
+  -H "Content-Type: application/json" \
+  -d '{"idempotency_key":"demo-1","channel":"email","email":{"to":["user@test.com"],"template_id":"local-welcome-en","variables":{"first_name":"Ada","portal_url":"http://localhost:3000"}}}'
+
+# 3. Or legacy send API
+curl -H "X-API-Key: dev-notify-key" \
   -H "Content-Type: application/json" \
   -d '{"to":["user@test.com"],"subject":"Hello","html_body":"<h1>Hi</h1>"}' \
-  http://localhost:8080/api/v1/send
+  http://localhost:8088/api/v1/send
 
-# 3. Cek MailHog (SMTP testing)
+# 4. Open MailHog UI
 open http://localhost:8025
 ```
+
+Set `NATS_URL` (compose sets `nats://nats:4222`) so the JetStream consumer reads `notifications.inbound.>`. Point master-be worker at the same NATS cluster and `NOTIFY_API_KEY=dev-notify-key`. See [ADR 0001](docs/adr/0001-nats-inbound-intake-and-local-smtp-templates.md).
 
 ### Local Development
 

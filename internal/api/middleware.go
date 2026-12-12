@@ -7,8 +7,8 @@ import (
 
     "github.com/gofiber/fiber/v2"
     "github.com/google/uuid"
-    "github.com/ronaldo/notification-svc/internal/api/ctxkey"
-    "github.com/ronaldo/notification-svc/internal/repository"
+    "ngo-notification/internal/api/ctxkey"
+    "ngo-notification/internal/repository"
 )
 
 func RequestIDMiddleware(c *fiber.Ctx) error {

@@ -465,7 +465,7 @@ pkg/errs/errors.go
 ## 14. Dependencies (Go Modules)
 
 ```
-module github.com/ronaldo/notification-svc
+module ngo-notification
 
 go 1.26
 

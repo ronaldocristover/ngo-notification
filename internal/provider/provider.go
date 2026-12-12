@@ -2,7 +2,7 @@ package provider
 
 import (
     "context"
-    "github.com/ronaldo/notification-svc/internal/domain"
+    "ngo-notification/internal/domain"
 )
 
 type Provider interface {
