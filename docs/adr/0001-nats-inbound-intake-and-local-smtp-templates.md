@@ -5,7 +5,7 @@
 
 ## Context
 
-`ngo-master-be-go` workers already publish notification requests to JetStream subject `notifications.inbound.{app_id}` with headers `X-API-Key` and `Idempotency-Key` and a JSON body of `{idempotency_key, channel, account, email.{to,template_id,variables}}`. End-to-end tests assert that shape.
+`ngo-backend` workers already publish notification requests to JetStream subject `notifications.inbound.{app_id}` with headers `X-API-Key` and `Idempotency-Key` and a JSON body of `{idempotency_key, channel, account, email.{to,template_id,variables}}`. End-to-end tests assert that shape.
 
 This service previously only exposed `POST /api/v1/send` with a different body (`to`, `subject`, `html_body`, …). There was no NATS consumer, so published messages were never delivered. Local development also had no SendGrid account; SMTP to MailHog is the intended catcher.
 
