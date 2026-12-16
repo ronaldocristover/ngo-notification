@@ -306,9 +306,9 @@ GitHub Actions and Bitbucket Pipelines workflows are configured:
 Both pipelines run on every push and pull request to the `main` branch.
 
 On a successful push to `main`, GitHub Actions also pushes
-`registry.digitalocean.com/sothai/ngo-notification-dev` tagged with the commit SHA and `latest`,
-then calls the Dokploy development webhook. Required secrets: `DIGITALOCEAN_ACCESS_TOKEN`,
-`DOKPLOY_WEBHOOK_NOTIFICATION`.
+`${DOCR_REGISTRY}/ngo-notification-dev` tagged with the commit SHA and `latest`,
+then calls the Dokploy development webhook. Required variable: `DOCR_REGISTRY`.
+Required secrets: `DIGITALOCEAN_ACCESS_TOKEN`, `DOKPLOY_WEBHOOK_NOTIFICATION`.
 
 ## Tech Stack
 
