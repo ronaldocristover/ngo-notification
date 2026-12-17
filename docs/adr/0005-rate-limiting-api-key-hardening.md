@@ -23,6 +23,13 @@ HTTP intake and auth have no rate limit, lockout, or backpressure. Each request 
 - API key rotation requires an operational path to add/revoke keys; hashing makes leaked database rows less directly usable.
 - Brute-force protection is per IP and per tenant; distributed attackers still require high-entropy keys and monitoring.
 
+## Breaking Changes / Migration
+
+- Apply `migrations/003_security.sql` before deploying the new binary; it creates `rate_limits` and `tenant_api_keys` and backfills hashes from existing `tenants.api_key` values.
+- API key authentication now reads `tenant_api_keys.key_hash`; plaintext `tenants.api_key` is no longer used for login. Keys are hashed with SHA-256 and may be revoked or expired.
+- Rate limiting is enabled by default (`RATE_LIMIT_PER_MINUTE=120`, `AUTH_FAILURE_LIMIT=20` per 5 minutes). Existing clients can receive `429` with `Retry-After`; set `RATE_LIMIT_ENABLED=false` temporarily during rollout if needed.
+- API key rotation currently requires inserting/revoking rows in `tenant_api_keys`; there is no admin HTTP endpoint yet.
+
 ## Alternatives rejected
 
 - In-memory-only limiter — does not work across multiple service instances.

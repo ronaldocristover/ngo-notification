@@ -21,6 +21,12 @@
 - Webhook handlers must read the raw body before JSON parsing and preserve exact bytes for signature verification.
 - Existing message ids remain the mapping key; if provider message ids are ever reused across tenants, a tenant-aware mapping must be added.
 
+## Breaking Changes / Migration
+
+- Production webhook requests must be signed by SendGrid and verified with `SENDGRID_WEBHOOK_PUBLIC_KEY`; without the public key the handler fails closed with `401`.
+- Unsigned webhook events are accepted only when `APP_ENV=dev` or `APP_ENV=development` (with a warning). Deployments must configure the public key and enable "Signed Event Webhook" in SendGrid before upgrading.
+- `GET /api/v1/emails/:id` now filters by the authenticated tenant; message ids belonging to another tenant return `404`. Clients must use the API key of the tenant that owns the message.
+
 ## Alternatives rejected
 
 - Shared static webhook secret — sendgrid signed event webhook is the provider-supported mechanism and includes replay protection via timestamp.

@@ -25,6 +25,12 @@ The system is at-least-once by nature: SMTP and SendGrid do not provide a shared
 - Provider retries remain at-least-once; true provider-level deduplication requires provider support or recipient-side deduplication.
 - Adds one write and one read/lock per idempotent request and an extra index on outbox.
 
+## Breaking Changes / Migration
+
+- Apply `migrations/002_reliability.sql` before deploying the new binary; it adds `outbox.locked_by`, `outbox.locked_until`, the claim index, and `idempotency_keys`.
+- NATS intake changes from synchronous provider send to enqueue-only: messages are acknowledged after the outbox row is persisted and delivery/retry is handled by the worker. Existing NATS producers continue to work, but must not expect provider message ids in a synchronous response.
+- Outbox rows claimed by the new worker require the new lock columns; old binaries running against the migrated schema will ignore them but do not share the new claim safety.
+
 ## Alternatives rejected
 
 - Enforce idempotency only in memory — lost on restart and not shared across instances.

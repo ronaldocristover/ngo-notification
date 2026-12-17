@@ -18,6 +18,15 @@ Multi-tenant email notification service with pluggable providers (SendGrid, SMTP
 - **Observability** — Structured JSON logging (`slog`), Request ID tracing, OpenTelemetry-ready, Prometheus metrics endpoint
 - **Secure by default** — Distroless Docker image, non-root, read-only filesystem, no privileges
 
+## Breaking Changes & Upgrade Notes
+
+- **Webhook signature required in production** — set `SENDGRID_WEBHOOK_PUBLIC_KEY` (PEM or base64 DER). Unsigned SendGrid webhook events are only accepted when `APP_ENV=dev` or `APP_ENV=development`; without a public key, production rejects webhook events with `401`.
+- **Database migrations required before deploy** — apply `migrations/001_init.sql`, `migrations/002_reliability.sql`, and `migrations/003_security.sql`. Outbox gains `locked_by`/`locked_until`; new tables: `idempotency_keys`, `rate_limits`, `tenant_api_keys`.
+- **API keys are stored hashed** — authentication reads `tenant_api_keys.key_hash` (SHA-256). Existing keys are backfilled by `003_security.sql`; `tenants.api_key` is now a legacy/backfill column and is no longer used for authentication. Revoked or expired keys are rejected.
+- **Rate limiting is enabled by default** — `/api/v1/*` and `/v1/notifications` return `429` + `Retry-After` after 120 requests/minute per API key; failed auth is limited to 20 attempts per 5 minutes per IP. Tune with the env vars below or temporarily disable with `RATE_LIMIT_ENABLED=false`.
+- **NATS intake is enqueue-only** — NATS messages are acknowledged after the outbox row is persisted; provider delivery and retries are owned by the worker. HTTP `/v1/notifications` and `/api/v1/send` remain synchronous.
+- **Webhook acceptance is fail-closed in production** — do not deploy production without `SENDGRID_WEBHOOK_PUBLIC_KEY` if SendGrid webhook delivery is expected.
+
 ## Documentation
 
 Full documentation is available in the [`docs/`](docs/) directory:
@@ -424,7 +433,8 @@ Webhook memverifikasi header `X-Twilio-Email-Event-Webhook-Signature` dan `X-Twi
 2. Set **HTTP Post URL** to `https://your-host.com/webhooks/sendgrid`
 3. Select events: delivered, bounce, dropped, deferred, open, click, spam_report
 4. Enable **Signed Event Webhook** (ECDSA) for authenticity verification
-5. Click **Save**
+5. Copy the public key into `SENDGRID_WEBHOOK_PUBLIC_KEY` (PEM or base64 DER) on the service
+6. Click **Save**
 
 ### Payload Example
 
