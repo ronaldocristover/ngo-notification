@@ -60,7 +60,7 @@
               └────────────┬────────────┘
                            │
               ┌────────────▼────────────┐
-              │    Database (Postgres)  │
+              │    Database (MySQL)     │
               │  - tenants              │
               │  - tenant_providers     │
               │  - outbox               │
@@ -78,7 +78,7 @@
 | Request ID | chi middleware + context.Context | Inject ke context, propagate via slog |
 | Tracing | `go.opentelemetry.io/otel` | Standard industry, distributed trace |
 | Metrics | `prometheus/client_golang` | Latency, error rate, request count |
-| DB | `pgx/v5` | Best Postgres driver for Go |
+| DB | `database/sql` + `go-sql-driver/mysql` | MySQL 8 driver |
 | SendGrid | `sendgrid-go` | Official SendGrid client |
 
 ## 3. Context.Context — Best Practice
@@ -129,7 +129,7 @@ Engine.Send(ctx, email)
   ▼
 provider.Send(ctx, email, config)
   │   → SendGrid client.WithContext(ctx)
-  │   → pgx queries with ctx (timeout, cancellation)
+  │   → database/sql queries with ctx (timeout, cancellation)
   │
   ▼
 Response → header X-Request-ID
@@ -137,7 +137,7 @@ Response → header X-Request-ID
 
 Setiap I/O pake `ctx`:
 - `sendgrid-go` → `client.SendWithContext(ctx, mail)`
-- `pgx` → `conn.QueryRow(ctx, sql, args)`
+- `database/sql` → `db.QueryRowContext(ctx, sql, args...)`
 - HTTP client → `req.WithContext(ctx)`
 
 ### Pengambilan Context Values
@@ -214,48 +214,48 @@ func (h *Handler) Send(w http.ResponseWriter, r *http.Request) {
 ### Table: `tenants`
 | Column | Type | Notes |
 |--------|------|-------|
-| id | UUID | PK |
+| id | CHAR(36) | PK |
 | name | VARCHAR | Nama aplikasi |
 | api_key | VARCHAR | API key plain (untuk sekarang) |
-| is_active | BOOLEAN | |
-| created_at | TIMESTAMPTZ | |
-| updated_at | TIMESTAMPTZ | |
+| is_active | TINYINT(1) | |
+| created_at | DATETIME(6) | |
+| updated_at | DATETIME(6) | |
 
 ### Table: `tenant_providers`
 | Column | Type | Notes |
 |--------|------|-------|
-| id | UUID | PK |
-| tenant_id | UUID | FK -> tenants.id |
+| id | CHAR(36) | PK |
+| tenant_id | CHAR(36) | FK -> tenants.id |
 | provider_name | VARCHAR | `sendgrid`, `smtp`, `mock` |
-| config | JSONB | `{"api_key":"...","from_email":"...","from_name":"...","template_id":"d-xxx"}` |
-| is_default | BOOLEAN | Default provider untuk tenant ini |
-| created_at | TIMESTAMPTZ | |
+| config | JSON | `{"api_key":"...","from_email":"...","from_name":"...","template_id":"d-xxx"}` |
+| is_default | TINYINT(1) | Default provider untuk tenant ini |
+| created_at | DATETIME(6) | |
 
 ### Table: `outbox`
 | Column | Type | Notes |
 |--------|------|-------|
-| id | UUID | PK |
-| tenant_id | UUID | FK -> tenants.id |
-| email_payload | JSONB | Full email request |
+| id | CHAR(36) | PK |
+| tenant_id | CHAR(36) | FK -> tenants.id |
+| email_payload | JSON | Full email request |
 | status | VARCHAR | `pending`, `retrying`, `sent`, `failed` |
 | retry_count | INT | Default 0 |
 | max_retries | INT | Default 3 |
-| next_retry_at | TIMESTAMPTZ | Nullable |
+| next_retry_at | DATETIME(6) | Nullable |
 | last_error | TEXT | |
-| created_at | TIMESTAMPTZ | |
-| updated_at | TIMESTAMPTZ | |
+| created_at | DATETIME(6) | |
+| updated_at | DATETIME(6) | |
 
 ### Table: `email_logs`
 | Column | Type | Notes |
 |--------|------|-------|
-| id | UUID | PK |
-| tenant_id | UUID | FK -> tenants.id |
+| id | CHAR(36) | PK |
+| tenant_id | CHAR(36) | FK -> tenants.id |
 | message_id | VARCHAR | ID dari provider (SendGrid message_id) |
 | to_email | VARCHAR | |
 | status | VARCHAR | `accepted`, `delivered`, `bounce`, `drop`, dll |
-| raw_event | JSONB | Raw payload dari webhook |
-| created_at | TIMESTAMPTZ | |
-| updated_at | TIMESTAMPTZ | |
+| raw_event | JSON | Raw payload dari webhook |
+| created_at | DATETIME(6) | |
+| updated_at | DATETIME(6) | |
 
 ---
 
@@ -336,7 +336,7 @@ Response: { status, message_id, provider }
 ## 9. Worker (Retry)
 
 - Goroutine background, jalan tiap 15 detik
-- Query outbox: `status = 'retrying' AND next_retry_at <= NOW()`
+- Query outbox: `status = 'retrying' AND next_retry_at <= UTC_TIMESTAMP(6)`
 - Batch: ambil 50 per iterasi
 - Coba kirim ulang
 - Exponential backoff:
@@ -390,8 +390,8 @@ Provider API keys (SendGrid, SMTP) dienkripsi sebelum disimpan di database.
 
 | Column | Type | Description |
 |--------|------|-------------|
-| `config` | JSONB | Plaintext config (fallback, seed data) |
-| `config_encrypted` | BYTEA | AES-256-GCM encrypted blob |
+| `config` | JSON | Plaintext config (fallback, seed data) |
+| `config_encrypted` | BLOB | AES-256-GCM encrypted blob |
 
 ### Flow
 
@@ -400,7 +400,7 @@ Read:
   SELECT config_encrypted, config FROM tenant_providers
     → config_encrypted IS NOT NULL AND encryption_key ada?
         → Decrypt() → Unmarshal → ProviderConfig
-    → fallback: config JSONB → Unmarshal
+    → fallback: config JSON → Unmarshal
 
 Write (admin tool / migration):
   ProviderConfig → Marshal JSON → Encrypt() → config_encrypted
@@ -419,7 +419,7 @@ export ENCRYPTION_KEY
 ### File
 
 - `internal/crypto/crypto.go` — `Encrypt()`, `Decrypt()`, `ParseEncryptionKey()`
-- `internal/repository/postgres/tenant.go` — decrypt otomatis di `GetProviderConfigs()`
+- `internal/repository/mysql/tenant.go` — decrypt otomatis di `GetProviderConfigs()`
 
 ---
 
@@ -451,7 +451,7 @@ internal/
 │   └── mock.go              # Mock impl (unit test)
 ├── repository/
 │   ├── interfaces.go        # All repository interfaces
-│   └── postgres/
+│   └── mysql/
 │       ├── tenant.go        # Tenant repo impl
 │       ├── outbox.go        # Outbox repo impl
 │       └── emaillog.go      # EmailLog repo impl
@@ -472,7 +472,7 @@ go 1.26
 require (
     github.com/gofiber/fiber/v2        // HTTP router
     github.com/google/uuid              // UUID generation
-    github.com/jackc/pgx/v5             // Postgres driver
+    github.com/go-sql-driver/mysql       // MySQL driver
     github.com/joho/godotenv            // .env file loader
     github.com/prometheus/client_golang // Metrics
     github.com/sendgrid/sendgrid-go     // SendGrid API
@@ -493,9 +493,9 @@ require (
 6. **Worker** — retry logic
 7. **HTTP API** — handlers, middleware, router
 8. **Database migration** — SQL schema
-9. **Postgres repository impl** — real DB calls
+9. **MySQL repository impl** — real DB calls
 10. **main.go** — wiring everything, slog, OTel, Prometheus
-11. **Dockerfile + docker-compose** — postgres + mailhog + app
+11. **Dockerfile + docker-compose** — mysql + mailhog + app
 12. **Unit tests** — mock provider, table-driven tests
 
 ---

@@ -1,48 +1,52 @@
 # Database Schema
 
+MySQL 8.0+. All timestamps are stored as UTC `DATETIME(6)`; the app DSN uses `parseTime=true&loc=UTC` and queries use `UTC_TIMESTAMP(6)`.
+
 ## Table: `tenants`
 
 | Column | Type | Constraints |
 |--------|------|-------------|
-| `id` | UUID | PK, DEFAULT `gen_random_uuid()` |
+| `id` | CHAR(36) ASCII | PK, supplied by app/seed |
 | `name` | VARCHAR(255) | NOT NULL |
-| `api_key` | VARCHAR(255) | NOT NULL, UNIQUE |
-| `is_active` | BOOLEAN | NOT NULL, DEFAULT `true` |
-| `created_at` | TIMESTAMPTZ | NOT NULL, DEFAULT `NOW()` |
-| `updated_at` | TIMESTAMPTZ | NOT NULL, DEFAULT `NOW()` |
+| `api_key` | VARCHAR(255) ASCII (`ascii_bin`) | NOT NULL, UNIQUE, case-sensitive |
+| `is_active` | TINYINT(1) | NOT NULL, DEFAULT `1` |
+| `created_at` | DATETIME(6) | NOT NULL, DEFAULT `CURRENT_TIMESTAMP(6)` |
+| `updated_at` | DATETIME(6) | NOT NULL, DEFAULT `CURRENT_TIMESTAMP(6)`, ON UPDATE `CURRENT_TIMESTAMP(6)` |
 
 **Seed:**
 ```
-id      = t1000000-0000-0000-0000-000000000001
-name    = 'Default App'
-api_key = 'test-api-key-123'
+id       = 11000000-0000-0000-0000-000000000001
+name     = 'Default App'
+api_key  = 'dev-notify-key'
+is_active = 1
 ```
 
 ## Table: `tenant_providers`
 
 | Column | Type | Constraints |
 |--------|------|-------------|
-| `id` | UUID | PK, DEFAULT `gen_random_uuid()` |
-| `tenant_id` | UUID | NOT NULL, FK → `tenants(id)` ON DELETE CASCADE |
+| `id` | CHAR(36) ASCII | PK, supplied by app/seed |
+| `tenant_id` | CHAR(36) ASCII | NOT NULL, FK → `tenants(id)` ON DELETE CASCADE |
 | `provider_name` | VARCHAR(50) | NOT NULL |
-| `config` | JSONB | NOT NULL, DEFAULT `'{}'` |
-| `config_encrypted` | BYTEA | nullable |
-| `is_default` | BOOLEAN | NOT NULL, DEFAULT `false` |
-| `created_at` | TIMESTAMPTZ | NOT NULL, DEFAULT `NOW()` |
+| `config` | JSON | NOT NULL |
+| `config_encrypted` | BLOB | nullable |
+| `is_default` | TINYINT(1) | NOT NULL, DEFAULT `0` |
+| `created_at` | DATETIME(6) | NOT NULL, DEFAULT `CURRENT_TIMESTAMP(6)` |
 
 **Seed:**
 ```
-tenant_id      = t1000000-0000-0000-0000-000000000001
-provider_name  = 'mock'
-config         = {"api_key": "", "from_email": "noreply@example.com", "from_name": "Notification Service"}
-is_default     = true
+id            = 22000000-0000-0000-0000-000000000001
+tenant_id     = 11000000-0000-0000-0000-000000000001
+provider_name = 'smtp'
+config        = {"api_key":"","from_email":"noreply@ngo.local","from_name":"NGO","host":"mailhog","port":"1025"}
+is_default    = 1
 ```
 
 ### Encryption
 
 Provider configurations can be stored:
-- **Plaintext:** In the `config` JSONB column (dev fallback)
-- **Encrypted:** AES-256-GCM ciphertext in `config_encrypted` BYTEA column
+- **Plaintext:** In the `config` JSON column (dev fallback)
+- **Encrypted:** AES-256-GCM ciphertext in `config_encrypted` BLOB column
 
 When `ENCRYPTION_KEY` is set, the app decrypts `config_encrypted` at read time. When empty, it falls back to the plaintext `config` column with a startup warning.
 
@@ -50,45 +54,46 @@ When `ENCRYPTION_KEY` is set, the app decrypts `config_encrypted` at read time. 
 
 | Column | Type | Constraints |
 |--------|------|-------------|
-| `id` | UUID | PK |
-| `tenant_id` | UUID | NOT NULL |
-| `email_payload` | JSONB | NOT NULL |
+| `id` | CHAR(36) ASCII | PK, supplied by app |
+| `tenant_id` | CHAR(36) ASCII | NOT NULL, FK → `tenants(id)` |
+| `email_payload` | JSON | NOT NULL |
 | `status` | VARCHAR(20) | NOT NULL, DEFAULT `'pending'` |
 | `retry_count` | INT | NOT NULL, DEFAULT `0` |
 | `max_retries` | INT | NOT NULL, DEFAULT `3` |
-| `next_retry_at` | TIMESTAMPTZ | nullable |
+| `next_retry_at` | DATETIME(6) | nullable |
 | `last_error` | TEXT | nullable |
-| `created_at` | TIMESTAMPTZ | NOT NULL, DEFAULT `NOW()` |
-| `updated_at` | TIMESTAMPTZ | NOT NULL, DEFAULT `NOW()` |
+| `created_at` | DATETIME(6) | NOT NULL, DEFAULT `CURRENT_TIMESTAMP(6)` |
+| `updated_at` | DATETIME(6) | NOT NULL, DEFAULT `CURRENT_TIMESTAMP(6)`, ON UPDATE `CURRENT_TIMESTAMP(6)` |
 
 **Statuses:** `pending`, `retrying`, `sent`, `failed`
 
-**Index:**
+**Indexes:**
 ```sql
-CREATE INDEX idx_outbox_retry
-  ON outbox (status, next_retry_at)
-  WHERE status = 'retrying';
+CREATE INDEX idx_outbox_retry ON outbox (status, next_retry_at);
+CREATE INDEX idx_outbox_tenant ON outbox (tenant_id);
 ```
+
+MySQL has no partial index; `idx_outbox_retry` is a regular composite index that serves the retry query (`status = 'retrying' AND next_retry_at <= ?`).
 
 ## Table: `email_logs`
 
 | Column | Type | Constraints |
 |--------|------|-------------|
-| `id` | UUID | PK |
-| `tenant_id` | UUID | NOT NULL |
-| `message_id` | VARCHAR(255) | NOT NULL |
+| `id` | CHAR(36) ASCII | PK, supplied by app |
+| `tenant_id` | CHAR(36) ASCII | NOT NULL, FK → `tenants(id)` |
+| `message_id` | VARCHAR(255) (`utf8mb4_bin`) | NOT NULL, case-sensitive |
 | `to_email` | VARCHAR(255) | NOT NULL |
 | `status` | VARCHAR(30) | NOT NULL, DEFAULT `'accepted'` |
-| `raw_event` | JSONB | nullable |
-| `created_at` | TIMESTAMPTZ | NOT NULL, DEFAULT `NOW()` |
-| `updated_at` | TIMESTAMPTZ | NOT NULL, DEFAULT `NOW()` |
+| `raw_event` | JSON | nullable |
+| `created_at` | DATETIME(6) | NOT NULL, DEFAULT `CURRENT_TIMESTAMP(6)` |
+| `updated_at` | DATETIME(6) | NOT NULL, DEFAULT `CURRENT_TIMESTAMP(6)`, ON UPDATE `CURRENT_TIMESTAMP(6)` |
 
 **Statuses:** `accepted`, `delivered`, `bounce`, `drop`, `deferred`, `open`, `click`, `spam_report`
 
 **Indexes:**
 ```sql
 CREATE INDEX idx_email_logs_message_id ON email_logs (message_id);
-CREATE INDEX idx_email_logs_tenant ON email_logs (tenant_id, created_at DESC);
+CREATE INDEX idx_email_logs_tenant ON email_logs (tenant_id, created_at);
 ```
 
 ## Relationships

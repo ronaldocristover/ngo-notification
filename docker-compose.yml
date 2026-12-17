@@ -1,18 +1,24 @@
 services:
-  postgres:
-    image: postgres:16-alpine
+  mysql:
+    image: mysql:8.0
     environment:
-      POSTGRES_DB: notification_svc
-      POSTGRES_USER: notification
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-notification}
+      MYSQL_DATABASE: notification_svc
+      MYSQL_USER: notification
+      MYSQL_PASSWORD: ${DB_PASSWORD:-notification}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root}
+    ports:
+      - "3306:3306"
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
     volumes:
-      - pgdata:/var/lib/postgresql/data
-      - ./migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql
+      - mysqldata:/var/lib/mysql
+      - ./migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U notification -d notification_svc"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
       interval: 5s
       timeout: 3s
-      retries: 5
+      retries: 20
     restart: unless-stopped
 
   mailhog:
@@ -40,7 +46,7 @@ services:
       - "${PORT:-8088}:8080"
     environment:
       PORT: 8080
-      DATABASE_URL: postgres://notification:${DB_PASSWORD:-notification}@postgres:5432/notification_svc?sslmode=disable
+      DATABASE_URL: "notification:${DB_PASSWORD:-notification}@tcp(mysql:3306)/notification_svc?parseTime=true&loc=UTC&timeTruncate=1us&charset=utf8mb4&tinyInt1IsBool=true&time_zone=%27%2B00%3A00%27"
       LOG_LEVEL: ${LOG_LEVEL:-info}
       # Prefer shared master-be NATS (compose.dev nats on host :4222). Override with
       # NATS_URL=nats://nats:4222 to use the local nats service in this compose file.
@@ -48,7 +54,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
-      postgres:
+      mysql:
         condition: service_healthy
       mailhog:
         condition: service_started
@@ -62,4 +68,4 @@ services:
       - /tmp
 
 volumes:
-  pgdata:
+  mysqldata:

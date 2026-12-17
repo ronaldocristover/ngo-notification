@@ -76,7 +76,7 @@ Catches panics, returns 500, prevents server crash.
 #### 4a. Fetch Provider Configs
 ```
 tenantRepo.GetProviderConfigs(ctx, tenantID)
-→ SELECT * FROM tenant_providers WHERE tenant_id = $1
+→ SELECT * FROM tenant_providers WHERE tenant_id = ?
 → Returns []domain.TenantProviderConfig
 → Decrypts config_encrypted if ENCRYPTION_KEY is set
 ```
@@ -103,7 +103,7 @@ If not → error "provider not registered"
 outbox = {
     ID:          uuid.New(),
     TenantID:    tenant.ID,
-    Email:       email (serialized to JSONB),
+    Email:       email (serialized to JSON),
     Status:      "pending",
     MaxRetries:  3,
 }
@@ -122,7 +122,7 @@ messageID, err := provider.Send(sendCtx, email, providerConfig)
 **On Success:**
 ```
 1. outboxRepo.UpdateStatus(ctx, outbox.ID, "sent", "")
-   → UPDATE outbox SET status = 'sent' WHERE id = $1
+   → UPDATE outbox SET status = 'sent' WHERE id = ?
 
 2. For each recipient in email.To:
      emailLogRepo.Insert(ctx, EmailLog{
@@ -142,8 +142,8 @@ messageID, err := provider.Send(sendCtx, email, providerConfig)
 3. outboxRepo.IncrementRetry(ctx, outbox.ID, nextRetryAt)
    → UPDATE outbox SET status = 'retrying',
        retry_count = retry_count + 1,
-       next_retry_at = $1
-     WHERE id = $2
+       next_retry_at = ?
+     WHERE id = ?
 4. Return error
 ```
 
@@ -173,7 +173,7 @@ messageID, err := provider.Send(sendCtx, email, providerConfig)
 1. Ticker fires every 15 seconds
 2. outboxRepo.FetchForRetry(ctx, 50, time.Now())
    → SELECT * FROM outbox
-     WHERE status = 'retrying' AND next_retry_at <= NOW()
+     WHERE status = 'retrying' AND next_retry_at <= UTC_TIMESTAMP(6)
      ORDER BY next_retry_at ASC
      LIMIT 50
 3. For each outbox:
@@ -218,8 +218,8 @@ SendGrid → POST /webhooks/sendgrid
      event["sg_event_id"] = "sg-xxx"
      emailLogRepo.UpdateStatus(ctx, "sg-xxx", "delivered", event)
      → UPDATE email_logs SET status = 'delivered',
-         raw_event = $1,
-         updated_at = NOW()
+         raw_event = ?,
+         updated_at = UTC_TIMESTAMP(6)
        WHERE message_id = 'sg-xxx'
 3. Unrecognized events are silently skipped
 4. 200 OK

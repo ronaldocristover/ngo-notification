@@ -16,6 +16,23 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: notification_svc
+          MYSQL_USER: notification
+          MYSQL_PASSWORD: notification
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -unotification -pnotification --silent"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=20
+    env:
+      MYSQL_TEST_DSN: "notification:notification@tcp(127.0.0.1:3306)/notification_svc?parseTime=true&loc=UTC&timeTruncate=1us&charset=utf8mb4&tinyInt1IsBool=true&multiStatements=true&time_zone=%27%2B00%3A00%27"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -26,6 +43,8 @@ jobs:
         run: go vet ./...
       - name: Test
         run: go test ./... -count=1
+      - name: Test (race)
+        run: go test -race ./... -count=1
       - name: Build
         run: go build -o /dev/null ./cmd/server/
 

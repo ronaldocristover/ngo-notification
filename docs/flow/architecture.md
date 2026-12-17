@@ -37,7 +37,7 @@ The Notification Service is a multi-tenant email dispatch system built in Go. It
         │               │
         ▼               ▼
   ┌─────────────────────────────────────────────────────┐
-  │                    PostgreSQL                         │
+  │                    MySQL                              │
   │  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌─────┐ │
   │  │ Tenants  │  │  Outbox  │  │EmailLogs │  │ ... │ │
   │  └──────────┘  └──────────┘  └──────────┘  └─────┘ │
@@ -66,7 +66,7 @@ Pluggable interface with three implementations:
 - **Mock** — In-memory mock for unit tests
 
 ### Repository Layer (`internal/repository/`)
-Abstract interfaces with PostgreSQL implementation via `pgx/v5`.
+Abstract interfaces with MySQL implementation via `database/sql` and `go-sql-driver/mysql`.
 
 ### Worker Layer (`internal/worker/`)
 Background goroutine that polls for outbox records in `retrying` status and re-attempts delivery with exponential backoff.

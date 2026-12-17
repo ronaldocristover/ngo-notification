@@ -54,13 +54,13 @@ SendGrid Webhook:
 ## Prerequisites
 
 - **Go 1.26+**
-- **Docker + Docker Compose** (for local Postgres + MailHog + NATS)
-- **PostgreSQL 16** (if running without Docker)
+- **Docker + Docker Compose** (for local MySQL + MailHog + NATS)
+- **MySQL 8.0+** (if running without Docker)
 
 ## Quick Start
 
 ```bash
-# 1. Start Postgres, MailHog, NATS, and this service
+# 1. Start MySQL, MailHog, NATS, and this service
 docker compose up -d
 
 # 2. Master-be style intake (same body the worker publishes on NATS)
@@ -92,13 +92,19 @@ go test ./... -count=1
 # Run with verbose output
 make test-v
 
+# Run integration tests (requires MySQL from docker compose)
+make test-integration
+
+# Run tests with race detector
+make test-race
+
 # Lint with go vet
 go vet ./...
 
 # Build binary
 make build
 
-# Dev environment (Postgres + MailHog + auto-migrate)
+# Dev environment (MySQL + MailHog + auto-migrate)
 make dev
 ```
 
@@ -231,21 +237,23 @@ Providers are configured per-tenant in the `tenant_providers` table. Each tenant
 
 ```sql
 -- Add SendGrid provider
-INSERT INTO tenant_providers (tenant_id, provider_name, config, is_default)
+INSERT INTO tenant_providers (id, tenant_id, provider_name, config, is_default)
 VALUES (
-  't1000000-0000-0000-0000-000000000001',
-  'sendgrid',
-  '{"api_key":"SG.xxxxx","from_email":"noreply@domain.com","from_name":"MyApp"}',
-  true
+    UUID(),
+    '11000000-0000-0000-0000-000000000001',
+    'sendgrid',
+    '{"api_key":"SG.xxxxx","from_email":"noreply@domain.com","from_name":"MyApp"}',
+    true
 );
 
 -- Add SMTP provider for testing
-INSERT INTO tenant_providers (tenant_id, provider_name, config, is_default)
+INSERT INTO tenant_providers (id, tenant_id, provider_name, config, is_default)
 VALUES (
-  't1000000-0000-0000-0000-000000000001',
-  'smtp',
-  '{"host":"mailhog","port":"1025","from_email":"noreply@domain.com","api_key":""}',
-  false
+    UUID(),
+    '11000000-0000-0000-0000-000000000001',
+    'smtp',
+    '{"host":"mailhog","port":"1025","from_email":"noreply@domain.com","api_key":""}',
+    false
 );
 ```
 
@@ -259,7 +267,7 @@ When sending an email, the engine selects the provider in this order:
 
 ### Encryption
 
-In production, provider API keys should be stored encrypted in the `config_encrypted` column (BYTEA, AES-256-GCM). Set the `ENCRYPTION_KEY` environment variable to enable automatic decryption at read time. Without it, the app falls back to the plaintext `config` JSONB column.
+In production, provider API keys should be stored encrypted in the `config_encrypted` column (BLOB, AES-256-GCM). Set the `ENCRYPTION_KEY` environment variable to enable automatic decryption at read time. Without it, the app falls back to the plaintext `config` JSON column.
 
 ```bash
 # Generate a 32-byte encryption key
@@ -271,7 +279,7 @@ openssl rand -hex 32
 | Env | Default | Description |
 |-----|---------|-------------|
 | `PORT` | `8080` | HTTP port |
-| `DATABASE_URL` | `postgres://...` | Postgres connection string |
+| `DATABASE_URL` | `notification:notification@tcp(localhost:3306)/notification_svc?...` | MySQL DSN (`parseTime=true&loc=UTC`) |
 | `LOG_LEVEL` | `info` | Log level (debug/info/warn/error) |
 | `ENCRYPTION_KEY` | — | Hex-encoded 32-byte AES key untuk encrypt provider config |
 
@@ -283,12 +291,12 @@ openssl rand -hex 32
 # Build
 docker build -t notification-svc .
 
-# Run with compose (postgres + mailhog + app)
+# Run with compose (mysql + mailhog + app)
 docker compose up -d
 
 # Run standalone
 docker run -p 8080:8080 \
-  -e DATABASE_URL=postgres://... \
+  -e DATABASE_URL='notification:notification@tcp(host:3306)/notification_svc?parseTime=true&loc=UTC' \
   -e ENCRYPTION_KEY=$(openssl rand -hex 32) \
   notification-svc
 ```
@@ -312,8 +320,8 @@ Required secrets: `DIGITALOCEAN_ACCESS_TOKEN`, `DOKPLOY_WEBHOOK_NOTIFICATION`.
 
 ## Tech Stack
 
-- **Go 1.26** — `fiber/v2`, `pgx/v5`, `sendgrid-go`
-- **Postgres 16** — JSONB config, BYTEA encrypted storage
+- **Go 1.26** — `fiber/v2`, `database/sql` + `go-sql-driver/mysql`, `sendgrid-go`
+- **MySQL 8** — JSON config, BLOB encrypted storage
 - **Distroless** — Minimal runtime image (~10MB)
 - **slog** — Standard library structured logging
 - **OpenTelemetry** — Tracing (optional, eksport OTLP)
@@ -329,7 +337,7 @@ internal/
 ├── domain/      — Models (Email, Tenant, Outbox, EmailLog)
 ├── engine/      — Core orchestration
 ├── provider/    — Provider interface + implementations
-├── repository/  — Interfaces + Postgres implementation
+├── repository/  — Interfaces + MySQL implementation
 └── worker/      — Background retry worker
 migrations/      — SQL schema
 pkg/errs/        — Common errors

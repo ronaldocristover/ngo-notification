@@ -16,7 +16,7 @@ import (
 	"ngo-notification/internal/intake"
 	"ngo-notification/internal/natsjs"
 	"ngo-notification/internal/provider"
-	"ngo-notification/internal/repository/postgres"
+	"ngo-notification/internal/repository/mysql"
 	"ngo-notification/internal/worker"
 )
 
@@ -37,16 +37,16 @@ func main() {
 		slog.Warn("encryption key not set — provider configs stored in plaintext")
 	}
 
-	pg, err := postgres.Connect(cfg.DatabaseURL)
+	db, err := mysql.Connect(cfg.DatabaseURL)
 	if err != nil {
 		slog.Error("database connection failed", "error", err)
 		os.Exit(1)
 	}
-	defer pg.Close()
+	defer db.Close()
 
-	tenantRepo := postgres.NewTenantRepo(pg, encKey)
-	outboxRepo := postgres.NewOutboxRepo(pg)
-	emailLogRepo := postgres.NewEmailLogRepo(pg)
+	tenantRepo := mysql.NewTenantRepo(db, encKey)
+	outboxRepo := mysql.NewOutboxRepo(db)
+	emailLogRepo := mysql.NewEmailLogRepo(db)
 
 	providers := map[string]provider.Provider{
 		"sendgrid": provider.NewSendGrid(),
