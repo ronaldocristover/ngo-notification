@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"ngo-notification/internal/crypto"
 	"ngo-notification/internal/domain"
 	mysqlrepo "ngo-notification/internal/repository/mysql"
 )
@@ -87,13 +88,29 @@ func applySchema(db *sql.DB) error {
 		return sql.ErrNoRows
 	}
 	root := filepath.Join(filepath.Dir(file), "..", "..", "..")
-	schema, err := os.ReadFile(filepath.Join(root, "migrations", "001_init.sql"))
+	entries, err := os.ReadDir(filepath.Join(root, "migrations"))
 	if err != nil {
 		return err
 	}
+	var schema strings.Builder
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(root, "migrations", entry.Name()))
+		if err != nil {
+			return err
+		}
+		schema.Write(raw)
+		schema.WriteString("\n")
+	}
 
-	_, err = conn.ExecContext(ctx, string(schema))
+	_, err = conn.ExecContext(ctx, schema.String())
 	return err
+}
+
+func HashAPIKey(apiKey string) string {
+	return crypto.HashAPIKey(apiKey)
 }
 
 func CreateTenant(t testing.TB, db *sql.DB, active bool) domain.Tenant {
@@ -102,12 +119,19 @@ func CreateTenant(t testing.TB, db *sql.DB, active bool) domain.Tenant {
 	id := uuid.NewString()
 	apiKey := "test-" + uuid.NewString()
 	name := "Test " + id[:8]
+	keyHash := crypto.HashAPIKey(apiKey)
 
 	if _, err := db.Exec(
 		`INSERT INTO tenants (id, name, api_key, is_active) VALUES (?, ?, ?, ?)`,
-		id, name, apiKey, active,
+		id, name, keyHash, active,
 	); err != nil {
 		t.Fatalf("insert tenant: %v", err)
+	}
+	if _, err := db.Exec(
+		`INSERT INTO tenant_api_keys (id, tenant_id, key_hash, label) VALUES (?, ?, ?, ?)`,
+		uuid.NewString(), id, keyHash, "test",
+	); err != nil {
+		t.Fatalf("insert tenant api key: %v", err)
 	}
 
 	t.Cleanup(func() {
@@ -147,9 +171,11 @@ func DeleteTenant(t testing.TB, db *sql.DB, tenantID string) {
 	t.Helper()
 
 	queries := []string{
+		`DELETE FROM idempotency_keys WHERE tenant_id = ?`,
 		`DELETE FROM email_logs WHERE tenant_id = ?`,
 		`DELETE FROM outbox WHERE tenant_id = ?`,
 		`DELETE FROM tenant_providers WHERE tenant_id = ?`,
+		`DELETE FROM tenant_api_keys WHERE tenant_id = ?`,
 		`DELETE FROM tenants WHERE id = ?`,
 	}
 	for _, query := range queries {

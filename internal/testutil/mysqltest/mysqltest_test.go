@@ -75,11 +75,11 @@ func TestApplySchemaAlwaysIdempotent(t *testing.T) {
 	ApplySchemaAlways(t, db)
 
 	var count int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM tenants WHERE api_key = 'dev-notify-key'`).Scan(&count); err != nil {
-		t.Fatalf("count seed tenant: %v", err)
+	if err := db.QueryRow(`SELECT COUNT(*) FROM tenant_api_keys WHERE tenant_id = '11000000-0000-0000-0000-000000000001'`).Scan(&count); err != nil {
+		t.Fatalf("count seed api key: %v", err)
 	}
 	if count != 1 {
-		t.Fatalf("expected one seed tenant, got %d", count)
+		t.Fatalf("expected one seed api key, got %d", count)
 	}
 }
 

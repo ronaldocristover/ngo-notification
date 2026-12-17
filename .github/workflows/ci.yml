@@ -42,11 +42,17 @@ jobs:
       - name: Vet
         run: go vet ./...
       - name: Test
-        run: go test ./... -count=1
+        run: go test ./... -count=1 -p 1
       - name: Test (race)
-        run: go test -race ./... -count=1
+        run: go test -race ./... -count=1 -p 1
       - name: Coverage
         run: make test-cover
+      - name: Start NATS JetStream
+        run: docker run -d --name nats -p 4222:4222 nats:2.10-alpine -js
+      - name: Test NATS integration
+        env:
+          NATS_TEST_URL: nats://127.0.0.1:4222
+        run: go test ./internal/natsjs -count=1 -p 1 -run Integration -v
       - name: Build
         run: go build -o /dev/null ./cmd/server/
 

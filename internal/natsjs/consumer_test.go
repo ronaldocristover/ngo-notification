@@ -27,7 +27,7 @@ func TestHandlerContract(t *testing.T) {
 	var mu sync.Mutex
 	var gotKey string
 	var gotBody []byte
-	h := Handler(func(_ context.Context, apiKey string, body []byte) error {
+	h := Handler(func(_ context.Context, apiKey, idempotencyKey string, body []byte) error {
 		mu.Lock()
 		defer mu.Unlock()
 		gotKey, gotBody = apiKey, append([]byte(nil), body...)
@@ -35,7 +35,7 @@ func TestHandlerContract(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if err := h(ctx, "dev-notify-key", []byte(`{"email":{"to":["a@b.c"],"template_id":"local-welcome-en"}}`)); err != nil {
+	if err := h(ctx, "dev-notify-key", "idem-1", []byte(`{"email":{"to":["a@b.c"],"template_id":"local-welcome-en"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()

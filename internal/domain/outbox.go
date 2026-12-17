@@ -18,8 +18,10 @@ type Outbox struct {
     Status      OutboxStatus
     RetryCount  int
     MaxRetries  int
-    NextRetryAt *time.Time
-    LastError   string
-    CreatedAt   time.Time
-    UpdatedAt   time.Time
+	NextRetryAt *time.Time
+	LastError   string
+	LockedBy    string
+	LockedUntil *time.Time
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }

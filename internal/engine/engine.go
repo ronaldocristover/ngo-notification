@@ -2,6 +2,7 @@ package engine
 
 import (
     "context"
+    "errors"
     "fmt"
     "log/slog"
     "time"
@@ -51,17 +52,16 @@ func WithTimeout(d time.Duration) Option {
 type SendResult struct {
     MessageID string
     Provider  string
+    OutboxID  string
 }
 
-func (e *Engine) Send(ctx context.Context, email *domain.Email) (*SendResult, error) {
-    log := slog.With("tenant_id", email.TenantID)
-
+func (e *Engine) selectProvider(ctx context.Context, email *domain.Email) (domain.TenantProviderConfig, provider.Provider, error) {
     configs, err := e.tenantRepo.GetProviderConfigs(ctx, email.TenantID)
     if err != nil {
-        return nil, fmt.Errorf("get provider configs: %w", err)
+        return domain.TenantProviderConfig{}, nil, fmt.Errorf("get provider configs: %w", err)
     }
     if len(configs) == 0 {
-        return nil, fmt.Errorf("no provider configured for tenant %s", email.TenantID)
+        return domain.TenantProviderConfig{}, nil, fmt.Errorf("no provider configured for tenant %s", email.TenantID)
     }
 
     var cfg domain.TenantProviderConfig
@@ -73,7 +73,7 @@ func (e *Engine) Send(ctx context.Context, email *domain.Email) (*SendResult, er
             }
         }
         if cfg.Provider == "" {
-            return nil, fmt.Errorf("provider %s not found for tenant", email.Provider)
+            return domain.TenantProviderConfig{}, nil, fmt.Errorf("provider %s not found for tenant", email.Provider)
         }
     } else {
         for _, c := range configs {
@@ -89,7 +89,35 @@ func (e *Engine) Send(ctx context.Context, email *domain.Email) (*SendResult, er
 
     prov, ok := e.providers[cfg.Provider]
     if !ok {
-        return nil, fmt.Errorf("provider %s not registered", cfg.Provider)
+        return domain.TenantProviderConfig{}, nil, fmt.Errorf("provider %s not registered", cfg.Provider)
+    }
+    return cfg, prov, nil
+}
+
+func (e *Engine) Enqueue(ctx context.Context, email *domain.Email) (*domain.Outbox, error) {
+    if _, _, err := e.selectProvider(ctx, email); err != nil {
+        return nil, err
+    }
+    outbox := &domain.Outbox{
+        ID:         uuid.New().String(),
+        TenantID:   email.TenantID,
+        Email:      *email,
+        Status:     domain.OutboxStatusPending,
+        MaxRetries: 3,
+        CreatedAt:  time.Now(),
+    }
+    if err := e.outboxRepo.Insert(ctx, outbox); err != nil {
+        return nil, fmt.Errorf("insert outbox: %w", err)
+    }
+    return outbox, nil
+}
+
+func (e *Engine) Send(ctx context.Context, email *domain.Email) (*SendResult, error) {
+    log := slog.With("tenant_id", email.TenantID)
+
+    cfg, prov, err := e.selectProvider(ctx, email)
+    if err != nil {
+        return nil, err
     }
 
     outbox := &domain.Outbox{
@@ -111,11 +139,11 @@ func (e *Engine) Send(ctx context.Context, email *domain.Email) (*SendResult, er
     messageID, err := prov.Send(sendCtx, email, cfg.Config)
     if err != nil {
         log.ErrorContext(ctx, "provider send failed", "provider", cfg.Provider, "error", err)
-        nextRetry := time.Now().Add(30 * time.Second)
-        if uErr := e.outboxRepo.IncrementRetry(ctx, outbox.ID, nextRetry); uErr != nil {
+        nextRetry := providerRetryDelay(err, 30 * time.Second)
+        if uErr := e.outboxRepo.IncrementRetry(ctx, outbox.ID, time.Now().Add(nextRetry)); uErr != nil {
             log.ErrorContext(ctx, "update outbox retry failed", "error", uErr)
         }
-        return nil, fmt.Errorf("send via %s: %w", cfg.Provider, err)
+        return &SendResult{OutboxID: outbox.ID, Provider: cfg.Provider}, fmt.Errorf("send via %s: %w", cfg.Provider, err)
     }
 
     if err := e.outboxRepo.UpdateStatus(ctx, outbox.ID, domain.OutboxStatusSent, ""); err != nil {
@@ -144,6 +172,7 @@ func (e *Engine) Send(ctx context.Context, email *domain.Email) (*SendResult, er
     return &SendResult{
         MessageID: messageID,
         Provider:  cfg.Provider,
+        OutboxID:  outbox.ID,
     }, nil
 }
 
@@ -190,6 +219,7 @@ func (e *Engine) RetryOutbox(ctx context.Context, outbox domain.Outbox) error {
     messageID, err := prov.Send(sendCtx, &email, cfg.Config)
     if err != nil {
         nextRetry := nextBackoff(outbox.RetryCount + 1)
+        nextRetry = providerRetryDelay(err, nextRetry)
         log.ErrorContext(ctx, "retry failed",
             "error", err,
             "retry_count", outbox.RetryCount+1,
@@ -197,21 +227,39 @@ func (e *Engine) RetryOutbox(ctx context.Context, outbox domain.Outbox) error {
         )
 
         if outbox.RetryCount+1 >= outbox.MaxRetries {
-            if uErr := e.outboxRepo.UpdateStatus(ctx, outbox.ID, domain.OutboxStatusFailed, err.Error()); uErr != nil {
+            var uErr error
+            if outbox.LockedBy != "" {
+                uErr = e.outboxRepo.UpdateStatusClaimed(ctx, outbox.ID, outbox.LockedBy, domain.OutboxStatusFailed, err.Error())
+            } else {
+                uErr = e.outboxRepo.UpdateStatus(ctx, outbox.ID, domain.OutboxStatusFailed, err.Error())
+            }
+            if uErr != nil {
                 log.ErrorContext(ctx, "update outbox failed", "error", uErr)
             }
             return fmt.Errorf("max retries reached: %w", err)
         }
 
         nextAt := time.Now().Add(nextRetry)
-        if uErr := e.outboxRepo.IncrementRetry(ctx, outbox.ID, nextAt); uErr != nil {
+        var uErr error
+        if outbox.LockedBy != "" {
+            uErr = e.outboxRepo.IncrementRetryClaimed(ctx, outbox.ID, outbox.LockedBy, nextAt, err.Error())
+        } else {
+            uErr = e.outboxRepo.IncrementRetry(ctx, outbox.ID, nextAt)
+        }
+        if uErr != nil {
             log.ErrorContext(ctx, "increment retry failed", "error", uErr)
         }
         return fmt.Errorf("retry %d/%d failed: %w", outbox.RetryCount+1, outbox.MaxRetries, err)
     }
 
-    if err := e.outboxRepo.UpdateStatus(ctx, outbox.ID, domain.OutboxStatusSent, ""); err != nil {
-        log.ErrorContext(ctx, "update outbox status failed", "error", err)
+    var uErr error
+    if outbox.LockedBy != "" {
+        uErr = e.outboxRepo.UpdateStatusClaimed(ctx, outbox.ID, outbox.LockedBy, domain.OutboxStatusSent, "")
+    } else {
+        uErr = e.outboxRepo.UpdateStatus(ctx, outbox.ID, domain.OutboxStatusSent, "")
+    }
+    if uErr != nil {
+        log.ErrorContext(ctx, "update outbox status failed", "error", uErr)
     }
 
     for _, to := range email.To {
@@ -244,4 +292,12 @@ func nextBackoff(retry int) time.Duration {
     default:
         return 1 * time.Hour
     }
+}
+
+func providerRetryDelay(err error, fallback time.Duration) time.Duration {
+    var rateLimitErr *provider.RateLimitError
+    if errors.As(err, &rateLimitErr) && rateLimitErr.RetryAfter > 0 {
+        return rateLimitErr.RetryAfter
+    }
+    return fallback
 }

@@ -22,12 +22,18 @@ func NewTenantRepo(db *sql.DB, encryptionKey []byte) *TenantRepo {
 func (r *TenantRepo) FindByAPIKey(ctx context.Context, apiKey string) (*domain.Tenant, error) {
 	var t domain.Tenant
 	err := r.db.QueryRowContext(ctx,
-		`SELECT id, name, api_key, is_active, created_at, updated_at
-         FROM tenants WHERE api_key = ?`, apiKey,
-	).Scan(&t.ID, &t.Name, &t.APIKey, &t.IsActive, &t.CreatedAt, &t.UpdatedAt)
+		`SELECT t.id, t.name, t.is_active, t.created_at, t.updated_at
+         FROM tenants t
+         JOIN tenant_api_keys k ON k.tenant_id = t.id
+         WHERE k.key_hash = ?
+           AND k.revoked_at IS NULL
+           AND (k.expires_at IS NULL OR k.expires_at > UTC_TIMESTAMP(6))
+         LIMIT 1`, crypto.HashAPIKey(apiKey),
+	).Scan(&t.ID, &t.Name, &t.IsActive, &t.CreatedAt, &t.UpdatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("find tenant by api key: %w", err)
 	}
+	t.APIKey = apiKey
 	return &t, nil
 }
 

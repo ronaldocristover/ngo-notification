@@ -4,6 +4,7 @@ import (
     "crypto/aes"
     "crypto/cipher"
     "crypto/rand"
+    "crypto/sha256"
     "encoding/hex"
     "fmt"
     "io"
@@ -65,4 +66,9 @@ func ParseEncryptionKey(encoded string) ([]byte, error) {
         return nil, fmt.Errorf("encryption key must be 32 bytes (64 hex chars), got %d", len(key))
     }
     return key, nil
+}
+
+func HashAPIKey(apiKey string) string {
+    sum := sha256.Sum256([]byte(apiKey))
+    return hex.EncodeToString(sum[:])
 }

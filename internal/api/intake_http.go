@@ -12,13 +12,16 @@ func (h *Handler) IntakeNotifications(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusNotImplemented).JSON(ErrorResponse{Error: "intake not configured"})
 	}
 	apiKey := c.Get("X-API-Key")
-	res, err := h.intake.Process(c.UserContext(), apiKey, c.Body())
+	idempotencyKey := c.Get("Idempotency-Key")
+	res, err := h.intake.Process(c.UserContext(), apiKey, idempotencyKey, c.Body())
 	if err != nil {
 		switch {
 		case errors.Is(err, errs.ErrUnauthorized):
 			return c.Status(fiber.StatusUnauthorized).JSON(ErrorResponse{Error: "invalid API key"})
 		case errors.Is(err, errs.ErrInvalidPayload):
 			return c.Status(fiber.StatusBadRequest).JSON(ErrorResponse{Error: err.Error()})
+		case errors.Is(err, errs.ErrConflict):
+			return c.Status(fiber.StatusConflict).JSON(ErrorResponse{Error: err.Error()})
 		default:
 			return c.Status(fiber.StatusInternalServerError).JSON(ErrorResponse{Error: err.Error()})
 		}

@@ -62,6 +62,8 @@ When `ENCRYPTION_KEY` is set, the app decrypts `config_encrypted` at read time. 
 | `max_retries` | INT | NOT NULL, DEFAULT `3` |
 | `next_retry_at` | DATETIME(6) | nullable |
 | `last_error` | TEXT | nullable |
+| `locked_by` | VARCHAR(64) | nullable, claim token worker |
+| `locked_until` | DATETIME(6) | nullable, lease expiry |
 | `created_at` | DATETIME(6) | NOT NULL, DEFAULT `CURRENT_TIMESTAMP(6)` |
 | `updated_at` | DATETIME(6) | NOT NULL, DEFAULT `CURRENT_TIMESTAMP(6)`, ON UPDATE `CURRENT_TIMESTAMP(6)` |
 
@@ -96,10 +98,48 @@ CREATE INDEX idx_email_logs_message_id ON email_logs (message_id);
 CREATE INDEX idx_email_logs_tenant ON email_logs (tenant_id, created_at);
 ```
 
+## Table: `idempotency_keys`
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| `tenant_id` | CHAR(36) ASCII | PK part, FK tenant (logical) |
+| `idempotency_key` | VARCHAR(255) ASCII | PK part, case-sensitive |
+| `request_hash` | CHAR(64) ASCII | SHA-256 raw request body |
+| `status` | VARCHAR(20) | `in_progress`, `completed` |
+| `response_json` | JSON | stored response for replay |
+| `outbox_id` | CHAR(36) ASCII | nullable |
+| `expires_at` | DATETIME(6) | NOT NULL, indexed |
+| `created_at` / `updated_at` | DATETIME(6) | timestamps |
+
+## Table: `rate_limits`
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| `bucket` | VARCHAR(255) ASCII | PK, e.g. `api:<hash>` / `authfail:<ip>` |
+| `window_start` | DATETIME(6) | NOT NULL |
+| `count` | INT | NOT NULL |
+
+Fixed-window limiter: atomic upsert increments count and resets when window changes.
+
+## Table: `tenant_api_keys`
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| `id` | CHAR(36) ASCII | PK |
+| `tenant_id` | CHAR(36) ASCII | NOT NULL, FK → `tenants(id)` ON DELETE CASCADE |
+| `key_hash` | CHAR(64) ASCII | NOT NULL, UNIQUE, SHA-256 of raw API key |
+| `label` | VARCHAR(100) | nullable |
+| `created_at` | DATETIME(6) | NOT NULL, DEFAULT `CURRENT_TIMESTAMP(6)` |
+| `revoked_at` | DATETIME(6) | nullable |
+| `expires_at` | DATETIME(6) | nullable |
+
+`tenants.api_key` is retained as a legacy/backfill column and stores the hash for seed data; authentication uses `tenant_api_keys.key_hash`.
+
 ## Relationships
 
 ```
 tenants 1──N tenant_providers
 tenants 1──N outbox
 tenants 1──N email_logs
+tenants 1──N tenant_api_keys
 ```

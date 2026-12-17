@@ -216,7 +216,7 @@ func TestConsume_AckTermNak(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var gotKey string
 			var gotBody []byte
-			handle := func(_ context.Context, apiKey string, body []byte) error {
+			handle := func(_ context.Context, apiKey, idempotencyKey string, body []byte) error {
 				gotKey = apiKey
 				gotBody = append([]byte(nil), body...)
 				return tt.handlerErr
@@ -227,6 +227,7 @@ func TestConsume_AckTermNak(t *testing.T) {
 
 			headers := nats.Header{}
 			headers.Set("X-API-Key", "test-key")
+			headers.Set("Idempotency-Key", "idem-1")
 			msg := &fakeMsg{
 				headers: headers,
 				data:    []byte(`{"email":{"to":["a@b.c"]}}`),
@@ -280,7 +281,7 @@ func TestConsume_AckTermNak(t *testing.T) {
 }
 
 func TestConsume_AckFailureStillReturnsOnCancel(t *testing.T) {
-	_, fc, cancel, errCh := startConsume(t, func(context.Context, string, []byte) error { return nil })
+	_, fc, cancel, errCh := startConsume(t, func(context.Context, string, string, []byte) error { return nil })
 	msg := &fakeMsg{
 		headers: nats.Header{},
 		data:    []byte("x"),
@@ -300,7 +301,7 @@ func TestConsume_AckFailureStillReturnsOnCancel(t *testing.T) {
 }
 
 func TestConsume_TermErrorStillReturnsOnCancel(t *testing.T) {
-	_, fc, cancel, errCh := startConsume(t, func(context.Context, string, []byte) error {
+	_, fc, cancel, errCh := startConsume(t, func(context.Context, string, string, []byte) error {
 		return errs.ErrInvalidPayload
 	})
 	msg := &fakeMsg{
@@ -322,7 +323,7 @@ func TestConsume_TermErrorStillReturnsOnCancel(t *testing.T) {
 }
 
 func TestConsume_NakErrorStillReturnsOnCancel(t *testing.T) {
-	_, fc, cancel, errCh := startConsume(t, func(context.Context, string, []byte) error {
+	_, fc, cancel, errCh := startConsume(t, func(context.Context, string, string, []byte) error {
 		return errors.New("smtp down")
 	})
 	msg := &fakeMsg{
@@ -346,7 +347,7 @@ func TestConsume_NakErrorStillReturnsOnCancel(t *testing.T) {
 func TestConsume_CreateConsumerError(t *testing.T) {
 	js := &fakeJS{err: errors.New("consumer create failed")}
 
-	err := Consume(context.Background(), js, nil, func(context.Context, string, []byte) error { return nil })
+	err := Consume(context.Background(), js, nil, func(context.Context, string, string, []byte) error { return nil })
 	if err == nil || !errors.Is(err, js.err) {
 		t.Fatalf("expected create error, got %v", err)
 	}
@@ -356,7 +357,7 @@ func TestConsume_ConsumerError(t *testing.T) {
 	fc := &fakeConsumer{consumeErr: errors.New("consume failed")}
 	js := &fakeJS{consumer: fc}
 
-	err := Consume(context.Background(), js, nil, func(context.Context, string, []byte) error { return nil })
+	err := Consume(context.Background(), js, nil, func(context.Context, string, string, []byte) error { return nil })
 	if err == nil || !errors.Is(err, fc.consumeErr) {
 		t.Fatalf("expected consume error, got %v", err)
 	}

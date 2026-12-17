@@ -8,4 +8,5 @@ var (
     ErrInvalidPayload = errors.New("invalid payload")
     ErrProviderFailed = errors.New("provider failed")
     ErrRateLimited    = errors.New("rate limited")
+    ErrConflict       = errors.New("conflict")
 )

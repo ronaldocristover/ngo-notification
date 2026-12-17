@@ -40,7 +40,7 @@ func newProcWithRepo(repo repository.TenantRepository) (*Processor, *provider.Mo
 
 func TestProcess_InvalidJSON(t *testing.T) {
 	p, _ := testProcessor()
-	_, err := p.Process(context.Background(), "dev-key", []byte("{bad"))
+	_, err := p.Process(context.Background(), "dev-key", "", []byte("{bad"))
 	if !errors.Is(err, errs.ErrInvalidPayload) {
 		t.Fatalf("expected invalid payload, got %v", err)
 	}
@@ -50,7 +50,7 @@ func TestProcess_InactiveTenant(t *testing.T) {
 	p, _ := newProcWithRepo(&fixedTenantRepo{
 		tenant: &domain.Tenant{ID: "t1", IsActive: false},
 	})
-	_, err := p.Process(context.Background(), "key", []byte(`{"email":{"to":["a@b.c"],"template_id":"local-welcome-en"}}`))
+	_, err := p.Process(context.Background(), "key", "", []byte(`{"email":{"to":["a@b.c"],"template_id":"local-welcome-en"}}`))
 	if !errors.Is(err, errs.ErrUnauthorized) {
 		t.Fatalf("expected unauthorized, got %v", err)
 	}
@@ -58,7 +58,7 @@ func TestProcess_InactiveTenant(t *testing.T) {
 
 func TestProcess_NilTenant(t *testing.T) {
 	p, _ := newProcWithRepo(&fixedTenantRepo{})
-	_, err := p.Process(context.Background(), "key", []byte(`{"email":{"to":["a@b.c"],"template_id":"local-welcome-en"}}`))
+	_, err := p.Process(context.Background(), "key", "", []byte(`{"email":{"to":["a@b.c"],"template_id":"local-welcome-en"}}`))
 	if !errors.Is(err, errs.ErrUnauthorized) {
 		t.Fatalf("expected unauthorized, got %v", err)
 	}
@@ -67,7 +67,7 @@ func TestProcess_NilTenant(t *testing.T) {
 func TestProcess_NonLocalTemplate(t *testing.T) {
 	p, mock := testProcessor()
 	body := []byte(`{"email":{"to":["a@b.c"],"template_id":"d-abc","variables":{"first_name":"Ada"}}}`)
-	res, err := p.Process(context.Background(), "dev-key", body)
+	res, err := p.Process(context.Background(), "dev-key", "", body)
 	if err != nil {
 		t.Fatalf("Process: %v", err)
 	}
@@ -86,7 +86,7 @@ func TestProcess_ProviderFailure(t *testing.T) {
 	p, mock := testProcessor()
 	mock.ShouldFail = true
 	body := []byte(`{"email":{"to":["a@b.c"],"template_id":"local-welcome-en"}}`)
-	_, err := p.Process(context.Background(), "dev-key", body)
+	_, err := p.Process(context.Background(), "dev-key", "", body)
 	if err == nil {
 		t.Fatal("expected provider error")
 	}
@@ -102,7 +102,7 @@ func TestProcess_ConfigLookupError(t *testing.T) {
 	}
 	p, _ := newProcWithRepo(repo)
 	body := []byte(`{"email":{"to":["a@b.c"],"template_id":"local-welcome-en"}}`)
-	if _, err := p.Process(context.Background(), "key", body); err == nil {
+	if _, err := p.Process(context.Background(), "key", "", body); err == nil {
 		t.Fatal("expected config lookup error")
 	}
 }

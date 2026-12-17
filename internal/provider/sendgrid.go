@@ -3,7 +3,9 @@ package provider
 import (
     "context"
     "fmt"
+    "strconv"
     "strings"
+    "time"
 
     sg "github.com/sendgrid/sendgrid-go"
     "github.com/sendgrid/sendgrid-go/helpers/mail"
@@ -67,6 +69,15 @@ func (p *SendGridProvider) Send(ctx context.Context, email *domain.Email, cfg do
         return "", fmt.Errorf("sendgrid: %w", err)
     }
 
+    if resp.StatusCode == 429 {
+        retryAfter := time.Minute
+        if values, ok := resp.Headers["Retry-After"]; ok && len(values) > 0 {
+            if seconds, err := strconv.Atoi(values[0]); err == nil && seconds > 0 {
+                retryAfter = time.Duration(seconds) * time.Second
+            }
+        }
+        return "", &RateLimitError{Provider: "sendgrid", RetryAfter: retryAfter}
+    }
     if resp.StatusCode >= 400 {
         return "", fmt.Errorf("sendgrid: status %d body %s", resp.StatusCode, resp.Body)
     }

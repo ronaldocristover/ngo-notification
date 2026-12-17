@@ -50,13 +50,13 @@ func (r *EmailLogRepo) UpdateStatus(ctx context.Context, messageID string, statu
 	return nil
 }
 
-func (r *EmailLogRepo) FindByMessageID(ctx context.Context, messageID string) (*domain.EmailLog, error) {
+func (r *EmailLogRepo) FindByMessageID(ctx context.Context, tenantID, messageID string) (*domain.EmailLog, error) {
 	var elog domain.EmailLog
 	var status string
 	var raw []byte
 	err := r.db.QueryRowContext(ctx,
 		`SELECT id, tenant_id, message_id, to_email, status, raw_event, created_at, updated_at
-         FROM email_logs WHERE message_id = ? LIMIT 1`, messageID,
+         FROM email_logs WHERE tenant_id = ? AND message_id = ? LIMIT 1`, tenantID, messageID,
 	).Scan(&elog.ID, &elog.TenantID, &elog.MessageID, &elog.ToEmail, &status, &raw, &elog.CreatedAt, &elog.UpdatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("find email log: %w", err)

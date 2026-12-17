@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS email_logs (
 
 -- Seed: tenant default + SMTP -> MailHog for local development
 INSERT INTO tenants (id, name, api_key, is_active) VALUES
-    ('11000000-0000-0000-0000-000000000001', 'Default App', 'dev-notify-key', 1)
+    ('11000000-0000-0000-0000-000000000001', 'Default App', SHA2('dev-notify-key', 256), 1)
 ON DUPLICATE KEY UPDATE
     name = VALUES(name),
     api_key = VALUES(api_key),

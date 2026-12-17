@@ -21,7 +21,7 @@ func TestProcessLocalWelcome(t *testing.T) {
 		"channel":"email",
 		"email":{"to":["ana@test.com"],"template_id":"local-welcome-en","variables":{"first_name":"Ana","portal_url":"http://localhost:3000"}}
 	}`)
-	res, err := p.Process(context.Background(), "dev-key", body)
+	res, err := p.Process(context.Background(), "dev-key", "", body)
 	if err != nil || res.InboxID == "" {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -35,7 +35,7 @@ func TestProcessLocalWelcome(t *testing.T) {
 
 func TestProcessMissingFields(t *testing.T) {
 	p, _ := testProcessor()
-	_, err := p.Process(context.Background(), "dev-key", []byte(`{"email":{"to":["a@b.c"]}}`))
+	_, err := p.Process(context.Background(), "dev-key", "", []byte(`{"email":{"to":["a@b.c"]}}`))
 	if !errors.Is(err, errs.ErrInvalidPayload) {
 		t.Fatalf("%v", err)
 	}
@@ -44,7 +44,7 @@ func TestProcessMissingFields(t *testing.T) {
 func TestProcessBadAPIKey(t *testing.T) {
 	p, _ := testProcessor()
 	p.TenantRepo = &denyTenant{}
-	_, err := p.Process(context.Background(), "bad", []byte(`{"email":{"to":["a@b.c"],"template_id":"local-welcome-en"}}`))
+	_, err := p.Process(context.Background(), "bad", "", []byte(`{"email":{"to":["a@b.c"],"template_id":"local-welcome-en"}}`))
 	if !errors.Is(err, errs.ErrUnauthorized) || !Permanent(err) {
 		t.Fatalf("%v", err)
 	}
@@ -52,7 +52,7 @@ func TestProcessBadAPIKey(t *testing.T) {
 
 func TestProcessUnknownLocalTemplate(t *testing.T) {
 	p, _ := testProcessor()
-	_, err := p.Process(context.Background(), "dev-key", []byte(`{"email":{"to":["a@b.c"],"template_id":"local-nope"}}`))
+	_, err := p.Process(context.Background(), "dev-key", "", []byte(`{"email":{"to":["a@b.c"],"template_id":"local-nope"}}`))
 	if !errors.Is(err, errs.ErrInvalidPayload) {
 		t.Fatalf("%v", err)
 	}
@@ -104,10 +104,19 @@ func (m *memOutbox) Insert(context.Context, *domain.Outbox) error { return nil }
 func (m *memOutbox) FetchForRetry(context.Context, int, time.Time) ([]domain.Outbox, error) {
 	return nil, nil
 }
+func (m *memOutbox) ClaimForRetry(context.Context, string, int, time.Time, time.Duration) ([]domain.Outbox, error) {
+	return nil, nil
+}
 func (m *memOutbox) UpdateStatus(context.Context, string, domain.OutboxStatus, string) error {
 	return nil
 }
+func (m *memOutbox) UpdateStatusClaimed(context.Context, string, string, domain.OutboxStatus, string) error {
+	return nil
+}
 func (m *memOutbox) IncrementRetry(context.Context, string, time.Time) error { return nil }
+func (m *memOutbox) IncrementRetryClaimed(context.Context, string, string, time.Time, string) error {
+	return nil
+}
 
 type memLogs struct{}
 
@@ -115,6 +124,6 @@ func (memLogs) Insert(context.Context, *domain.EmailLog) error { return nil }
 func (memLogs) UpdateStatus(context.Context, string, domain.EmailLogStatus, map[string]interface{}) error {
 	return nil
 }
-func (memLogs) FindByMessageID(context.Context, string) (*domain.EmailLog, error) {
+func (memLogs) FindByMessageID(context.Context, string, string) (*domain.EmailLog, error) {
 	return nil, errors.New("not found")
 }

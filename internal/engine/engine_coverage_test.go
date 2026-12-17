@@ -47,6 +47,10 @@ func (r *stubOutboxRepo) FetchForRetry(context.Context, int, time.Time) ([]domai
 	return nil, nil
 }
 
+func (r *stubOutboxRepo) ClaimForRetry(context.Context, string, int, time.Time, time.Duration) ([]domain.Outbox, error) {
+	return nil, nil
+}
+
 func (r *stubOutboxRepo) UpdateStatus(_ context.Context, id string, status domain.OutboxStatus, _ string) error {
 	if r.updateErr != nil {
 		return r.updateErr
@@ -58,6 +62,10 @@ func (r *stubOutboxRepo) UpdateStatus(_ context.Context, id string, status domai
 	return nil
 }
 
+func (r *stubOutboxRepo) UpdateStatusClaimed(ctx context.Context, id, _ string, status domain.OutboxStatus, lastErr string) error {
+	return r.UpdateStatus(ctx, id, status, lastErr)
+}
+
 func (r *stubOutboxRepo) IncrementRetry(_ context.Context, id string, next time.Time) error {
 	if r.incErr != nil {
 		return r.incErr
@@ -67,6 +75,10 @@ func (r *stubOutboxRepo) IncrementRetry(_ context.Context, id string, next time.
 	}
 	r.incremented[id] = next
 	return nil
+}
+
+func (r *stubOutboxRepo) IncrementRetryClaimed(ctx context.Context, id, _ string, next time.Time, _ string) error {
+	return r.IncrementRetry(ctx, id, next)
 }
 
 type stubEmailLogRepo struct {
@@ -86,7 +98,7 @@ func (r *stubEmailLogRepo) UpdateStatus(context.Context, string, domain.EmailLog
 	return nil
 }
 
-func (r *stubEmailLogRepo) FindByMessageID(context.Context, string) (*domain.EmailLog, error) {
+func (r *stubEmailLogRepo) FindByMessageID(context.Context, string, string) (*domain.EmailLog, error) {
 	return nil, nil
 }
 

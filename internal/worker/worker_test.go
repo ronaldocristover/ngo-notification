@@ -70,11 +70,27 @@ func (r *fakeOutboxRepo) UpdateStatus(_ context.Context, id string, status domai
 	return nil
 }
 
+func (r *fakeOutboxRepo) UpdateStatusClaimed(ctx context.Context, id, _ string, status domain.OutboxStatus, lastErr string) error {
+	return r.UpdateStatus(ctx, id, status, lastErr)
+}
+
 func (r *fakeOutboxRepo) IncrementRetry(_ context.Context, id string, next time.Time) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.incremented[id] = next
 	return nil
+}
+
+func (r *fakeOutboxRepo) IncrementRetryClaimed(ctx context.Context, id, _ string, next time.Time, _ string) error {
+	return r.IncrementRetry(ctx, id, next)
+}
+
+func (r *fakeOutboxRepo) ClaimForRetry(ctx context.Context, workerID string, limit int, now time.Time, _ time.Duration) ([]domain.Outbox, error) {
+	items, err := r.FetchForRetry(ctx, limit, now)
+	for i := range items {
+		items[i].LockedBy = workerID
+	}
+	return items, err
 }
 
 func (r *fakeOutboxRepo) calls() (int, int) {
@@ -112,7 +128,7 @@ func (r *fakeEmailLogRepo) UpdateStatus(context.Context, string, domain.EmailLog
 	return nil
 }
 
-func (r *fakeEmailLogRepo) FindByMessageID(context.Context, string) (*domain.EmailLog, error) {
+func (r *fakeEmailLogRepo) FindByMessageID(context.Context, string, string) (*domain.EmailLog, error) {
 	return nil, errors.New("not implemented")
 }
 

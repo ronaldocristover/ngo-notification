@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sendgrid/rest"
 	sg "github.com/sendgrid/sendgrid-go"
@@ -191,5 +192,42 @@ func TestSendGridProvider_TransportError(t *testing.T) {
 	)
 	if err == nil || !strings.Contains(err.Error(), "network down") {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestSendGridProvider_RateLimit(t *testing.T) {
+	withSendGridTransport(t, func(*http.Request) (*http.Response, error) {
+		return sendGridResponse(http.StatusTooManyRequests, "slow down", map[string][]string{
+			"Retry-After": {"7"},
+		}), nil
+	})
+
+	_, err := provider.NewSendGrid().Send(
+		context.Background(),
+		&domain.Email{To: []string{"to@test.com"}, Subject: "Hello"},
+		domain.ProviderConfig{APIKey: "SG.test", FromEmail: "from@test.com"},
+	)
+	var rateLimitErr *provider.RateLimitError
+	if !errors.As(err, &rateLimitErr) {
+		t.Fatalf("expected RateLimitError, got %v", err)
+	}
+	if rateLimitErr.Provider != "sendgrid" || rateLimitErr.RetryAfter != 7*time.Second {
+		t.Fatalf("unexpected rate limit error: %+v", rateLimitErr)
+	}
+}
+
+func TestSendGridProvider_RateLimitDefaultDelay(t *testing.T) {
+	withSendGridTransport(t, func(*http.Request) (*http.Response, error) {
+		return sendGridResponse(http.StatusTooManyRequests, "slow down", nil), nil
+	})
+
+	_, err := provider.NewSendGrid().Send(
+		context.Background(),
+		&domain.Email{To: []string{"to@test.com"}, Subject: "Hello"},
+		domain.ProviderConfig{APIKey: "SG.test", FromEmail: "from@test.com"},
+	)
+	var rateLimitErr *provider.RateLimitError
+	if !errors.As(err, &rateLimitErr) || rateLimitErr.RetryAfter != time.Minute {
+		t.Fatalf("unexpected rate limit error: %v", err)
 	}
 }

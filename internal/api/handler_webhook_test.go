@@ -34,7 +34,7 @@ func (r *webhookRepo) UpdateStatus(_ context.Context, messageID string, status d
 	return r.updateErr
 }
 
-func (r *webhookRepo) FindByMessageID(context.Context, string) (*domain.EmailLog, error) {
+func (r *webhookRepo) FindByMessageID(context.Context, string, string) (*domain.EmailLog, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -45,7 +45,7 @@ func (r *webhookRepo) snapshot() []webhookUpdate {
 }
 
 func newWebhookApp(repo *webhookRepo) *fiber.App {
-	handler := api.NewHandler(nil, repo, nil)
+	handler := api.NewHandler(nil, repo, nil, api.WithHandlerWebhookVerifier(api.AllowUnsignedWebhookVerifier()))
 	app := fiber.New()
 	app.Post("/webhooks/sendgrid", handler.WebhookSendGrid)
 	return app

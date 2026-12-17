@@ -10,6 +10,10 @@ Multi-tenant email notification service with pluggable providers (SendGrid, SMTP
 - **Template support** — SendGrid dynamic templates via `template_id`
 - **Outbox + Retry** — Exponential backoff (30s → 5m → 1h), max 3 retries
 - **Status tracking** — Webhook dari SendGrid untuk update `delivered`/`bounce`/`open`
+- **Idempotency** — `Idempotency-Key` mencegah duplikasi request/outbox
+- **Rate limiting** — Limiter MySQL per API key/IP dengan `429` + `Retry-After`; proteksi brute force auth
+- **Webhook signature** — Verifikasi ECDSA SendGrid; wajib di production
+- **Tenant-scoped status** — Status email hanya dapat dibaca tenant pemilik message
 - **Encrypted storage** — Provider API keys dienkripsi AES-256-GCM di database
 - **Observability** — Structured JSON logging (`slog`), Request ID tracing, OpenTelemetry-ready, Prometheus metrics endpoint
 - **Secure by default** — Distroless Docker image, non-root, read-only filesystem, no privileges
@@ -98,6 +102,12 @@ make test-integration
 # Run tests with race detector
 make test-race
 
+# Run NATS JetStream integration test
+make test-nats
+
+# Check coverage gate (>= 80%, requires MySQL)
+make test-cover
+
 # Lint with go vet
 go vet ./...
 
@@ -109,6 +119,14 @@ make dev
 ```
 
 ## API
+
+### Idempotency
+
+Kirim header `Idempotency-Key` (atau field `idempotency_key` pada `/v1/notifications`). Request dengan key dan body sama akan mengembalikan response yang sama tanpa membuat outbox/pengiriman baru. Key sama dengan body berbeda mengembalikan `409 Conflict`.
+
+### Rate limit
+
+`/api/v1/*` dan `/v1/notifications` dibatasi per API key (default 120 request/menit). Kegagalan autentikasi dibatasi per IP (default 20 kali per 5 menit). Response `429` menyertakan `Retry-After`.
 
 ### Health Check
 
@@ -307,6 +325,19 @@ openssl rand -hex 32
 | `LOG_LEVEL` | `info` | Log level (debug/info/warn/error) |
 | `ENCRYPTION_KEY` | — | Hex-encoded 32-byte AES key untuk encrypt provider config |
 | `NATS_URL` | — | NATS/JetStream URL; enables inbound consumer and NATS health check |
+| `APP_ENV` | `production` | `dev`/`development` mengizinkan webhook unsigned + warning; production fail-closed |
+| `IDEMPOTENCY_TTL` | `168h` | TTL record idempotency |
+| `RATE_LIMIT_ENABLED` | `true` | Aktifkan rate limiting MySQL |
+| `RATE_LIMIT_PER_MINUTE` | `120` | Batas request per API key per menit |
+| `AUTH_FAILURE_LIMIT` | `20` | Batas kegagalan auth per IP |
+| `AUTH_FAILURE_WINDOW` | `5m` | Window hitungan kegagalan auth |
+| `HTTP_READ_TIMEOUT` | `10s` | Fiber read timeout |
+| `HTTP_WRITE_TIMEOUT` | `30s` | Fiber write timeout |
+| `HTTP_BODY_LIMIT` | `1048576` | Batas ukuran body request (byte) |
+| `WORKER_CONCURRENCY` | `4` | Jumlah outbox yang diproses paralel |
+| `WORKER_LEASE` | `5m` | Lease klaim outbox; setelah expired worker lain boleh mengambil alih |
+| `SENDGRID_WEBHOOK_PUBLIC_KEY` | — | Public key ECDSA SendGrid (PEM atau base64 DER); wajib di production |
+| `SENDGRID_WEBHOOK_MAX_AGE` | `5m` | Batas umur timestamp webhook |
 
 
 
@@ -362,6 +393,7 @@ internal/
 ├── domain/      — Models (Email, Tenant, Outbox, EmailLog)
 ├── engine/      — Core orchestration
 ├── provider/    — Provider interface + implementations
+├── ratelimit/   — MySQL-backed fixed-window rate limiter
 ├── repository/  — Interfaces + MySQL implementation
 └── worker/      — Background retry worker
 migrations/      — SQL schema
@@ -371,6 +403,8 @@ pkg/errs/        — Common errors
 ## Webhook
 
 SendGrid forwards delivery events to `POST /webhooks/sendgrid`.
+
+Webhook memverifikasi header `X-Twilio-Email-Event-Webhook-Signature` dan `X-Twilio-Email-Event-Webhook-Timestamp` (ECDSA P-256 SHA-256 atas `timestamp + raw body`). Set `SENDGRID_WEBHOOK_PUBLIC_KEY` di production. Jika `APP_ENV=dev`, webhook unsigned diizinkan dengan warning untuk pengembangan lokal. Timestamp di luar `SENDGRID_WEBHOOK_MAX_AGE` (default 5 menit) ditolak.
 
 ### Event Mapping
 

@@ -9,7 +9,9 @@ import (
 	"ngo-notification/internal/intake"
 )
 
-type Handler func(ctx context.Context, apiKey string, body []byte) error
+type Handler func(ctx context.Context, apiKey, idempotencyKey string, body []byte) error
+
+const handlerTimeout = 25 * time.Second
 
 func Consume(ctx context.Context, js jetstream.JetStream, log *slog.Logger, handle Handler) error {
 	if log == nil {
@@ -28,7 +30,10 @@ func Consume(ctx context.Context, js jetstream.JetStream, log *slog.Logger, hand
 
 	cc, err := cons.Consume(func(msg jetstream.Msg) {
 		apiKey := msg.Headers().Get("X-API-Key")
-		err := handle(context.Background(), apiKey, msg.Data())
+		idempotencyKey := msg.Headers().Get("Idempotency-Key")
+		handleCtx, cancel := context.WithTimeout(context.Background(), handlerTimeout)
+		err := handle(handleCtx, apiKey, idempotencyKey, msg.Data())
+		cancel()
 		if err == nil {
 			if aerr := msg.Ack(); aerr != nil {
 				log.Error("nats ack failed", "error", aerr)

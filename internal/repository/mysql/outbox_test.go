@@ -3,6 +3,7 @@ package mysql_test
 import (
 	"context"
 	"database/sql"
+	"sync"
 	"testing"
 	"time"
 
@@ -198,5 +199,175 @@ func testOutboxEmail(tenantID string) domain.Email {
 		TemplateData: map[string]interface{}{"first_name": "Ada"},
 		Provider:     "mock",
 		CreatedAt:    time.Now().UTC(),
+	}
+}
+
+func TestOutboxRepo_ClaimForRetry_LeaseAndOwnership(t *testing.T) {
+	db := mysqltest.Open(t)
+	repo := mysqlrepo.NewOutboxRepo(db)
+	tenant := mysqltest.CreateTenant(t, db, true)
+	id := uuid.NewString()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	if err := repo.Insert(context.Background(), &domain.Outbox{
+		ID: id, TenantID: tenant.ID, Email: testOutboxEmail(tenant.ID),
+		Status: domain.OutboxStatusPending, MaxRetries: 3, CreatedAt: now,
+	}); err != nil {
+		t.Fatalf("Insert: %v", err)
+	}
+
+	claimed, err := repo.ClaimForRetry(context.Background(), "worker-a", 10, now, time.Minute)
+	if err != nil {
+		t.Fatalf("ClaimForRetry: %v", err)
+	}
+	if len(claimed) != 1 || claimed[0].ID != id || claimed[0].LockedBy != "worker-a" || claimed[0].LockedUntil == nil {
+		t.Fatalf("unexpected claim: %+v", claimed)
+	}
+
+	blocked, err := repo.ClaimForRetry(context.Background(), "worker-b", 10, now.Add(30*time.Second), time.Minute)
+	if err != nil {
+		t.Fatalf("ClaimForRetry blocked: %v", err)
+	}
+	if len(blocked) != 0 {
+		t.Fatalf("expected row locked by worker-a, got %+v", blocked)
+	}
+
+	reclaimed, err := repo.ClaimForRetry(context.Background(), "worker-b", 10, now.Add(2*time.Minute), time.Minute)
+	if err != nil {
+		t.Fatalf("ClaimForRetry after lease: %v", err)
+	}
+	if len(reclaimed) != 1 || reclaimed[0].ID != id || reclaimed[0].LockedBy != "worker-b" {
+		t.Fatalf("unexpected reclaimed row: %+v", reclaimed)
+	}
+
+	if err := repo.UpdateStatusClaimed(context.Background(), id, "worker-a", domain.OutboxStatusSent, ""); err == nil {
+		t.Fatal("expected stale worker update to fail")
+	}
+	if err := repo.UpdateStatusClaimed(context.Background(), id, "worker-b", domain.OutboxStatusSent, ""); err != nil {
+		t.Fatalf("claimed update: %v", err)
+	}
+
+	var status string
+	var lockedBy sql.NullString
+	var lockedUntil sql.NullTime
+	if err := db.QueryRow(
+		`SELECT status, locked_by, locked_until FROM outbox WHERE id = ?`, id,
+	).Scan(&status, &lockedBy, &lockedUntil); err != nil {
+		t.Fatalf("query outbox: %v", err)
+	}
+	if status != string(domain.OutboxStatusSent) || lockedBy.Valid || lockedUntil.Valid {
+		t.Fatalf("lock not cleared: status=%s lockedBy=%v lockedUntil=%v", status, lockedBy, lockedUntil)
+	}
+}
+
+func TestOutboxRepo_ClaimForRetry_FiltersAndClaimedRetry(t *testing.T) {
+	db := mysqltest.Open(t)
+	repo := mysqlrepo.NewOutboxRepo(db)
+	tenant := mysqltest.CreateTenant(t, db, true)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	insert := func(status domain.OutboxStatus) string {
+		id := uuid.NewString()
+		if err := repo.Insert(context.Background(), &domain.Outbox{
+			ID: id, TenantID: tenant.ID, Email: testOutboxEmail(tenant.ID),
+			Status: status, MaxRetries: 3, CreatedAt: now,
+		}); err != nil {
+			t.Fatalf("Insert: %v", err)
+		}
+		return id
+	}
+
+	pendingID := insert(domain.OutboxStatusPending)
+	dueID := insert(domain.OutboxStatusPending)
+	if err := repo.IncrementRetry(context.Background(), dueID, now.Add(-time.Minute)); err != nil {
+		t.Fatalf("IncrementRetry due: %v", err)
+	}
+	futureID := insert(domain.OutboxStatusPending)
+	if err := repo.IncrementRetry(context.Background(), futureID, now.Add(time.Hour)); err != nil {
+		t.Fatalf("IncrementRetry future: %v", err)
+	}
+	sentID := insert(domain.OutboxStatusSent)
+	failedID := insert(domain.OutboxStatusFailed)
+
+	claimed, err := repo.ClaimForRetry(context.Background(), "worker-filter", 10, now, time.Minute)
+	if err != nil {
+		t.Fatalf("ClaimForRetry: %v", err)
+	}
+	if len(claimed) != 2 {
+		t.Fatalf("expected pending + due retrying, got %d: %+v", len(claimed), claimed)
+	}
+	got := map[string]bool{}
+	for _, ob := range claimed {
+		got[ob.ID] = true
+	}
+	if !got[pendingID] || !got[dueID] {
+		t.Fatalf("expected %s and %s, got %v", pendingID, dueID, got)
+	}
+	for _, id := range []string{futureID, sentID, failedID} {
+		if got[id] {
+			t.Fatalf("row %s should not be claimed", id)
+		}
+	}
+
+	nextAt := now.Add(time.Minute)
+	if err := repo.IncrementRetryClaimed(context.Background(), pendingID, "worker-filter", nextAt, "provider down"); err != nil {
+		t.Fatalf("IncrementRetryClaimed: %v", err)
+	}
+	var status, lastErr string
+	var retryCount int
+	var lockedBy sql.NullString
+	if err := db.QueryRow(
+		`SELECT status, retry_count, last_error, locked_by FROM outbox WHERE id = ?`, pendingID,
+	).Scan(&status, &retryCount, &lastErr, &lockedBy); err != nil {
+		t.Fatalf("query retried outbox: %v", err)
+	}
+	if status != string(domain.OutboxStatusRetrying) || retryCount != 1 || lastErr != "provider down" || lockedBy.Valid {
+		t.Fatalf("unexpected retried state: status=%s retry=%d lastErr=%q lockedBy=%v", status, retryCount, lastErr, lockedBy)
+	}
+}
+
+func TestOutboxRepo_ClaimForRetry_Concurrent(t *testing.T) {
+	db := mysqltest.Open(t)
+	repo := mysqlrepo.NewOutboxRepo(db)
+	tenant := mysqltest.CreateTenant(t, db, true)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	for i := 0; i < 10; i++ {
+		if err := repo.Insert(context.Background(), &domain.Outbox{
+			ID: uuid.NewString(), TenantID: tenant.ID, Email: testOutboxEmail(tenant.ID),
+			Status: domain.OutboxStatusPending, MaxRetries: 3, CreatedAt: now,
+		}); err != nil {
+			t.Fatalf("Insert: %v", err)
+		}
+	}
+
+	var mu sync.Mutex
+	claimedIDs := map[string]int{}
+	var wg sync.WaitGroup
+	for _, worker := range []string{"worker-1", "worker-2"} {
+		wg.Add(1)
+		go func(worker string) {
+			defer wg.Done()
+			items, err := repo.ClaimForRetry(context.Background(), worker, 10, now, time.Minute)
+			if err != nil {
+				t.Errorf("ClaimForRetry: %v", err)
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			for _, ob := range items {
+				claimedIDs[ob.ID]++
+			}
+		}(worker)
+	}
+	wg.Wait()
+
+	if len(claimedIDs) != 10 {
+		t.Fatalf("expected 10 claimed rows, got %d", len(claimedIDs))
+	}
+	for id, count := range claimedIDs {
+		if count != 1 {
+			t.Fatalf("row %s claimed %d times", id, count)
+		}
 	}
 }

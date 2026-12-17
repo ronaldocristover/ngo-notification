@@ -1,8 +1,11 @@
 package engine
 
 import (
+	"errors"
 	"testing"
 	"time"
+
+	"ngo-notification/internal/provider"
 )
 
 func TestNew_DefaultTimeoutAndOption(t *testing.T) {
@@ -31,5 +34,16 @@ func TestNextBackoff(t *testing.T) {
 		if got := nextBackoff(tt.retry); got != tt.want {
 			t.Fatalf("nextBackoff(%d): got %v want %v", tt.retry, got, tt.want)
 		}
+	}
+}
+
+func TestProviderRetryDelay(t *testing.T) {
+	fallback := 30 * time.Second
+	if got := providerRetryDelay(errors.New("boom"), fallback); got != fallback {
+		t.Fatalf("fallback: got %v want %v", got, fallback)
+	}
+	rl := &provider.RateLimitError{Provider: "sendgrid", RetryAfter: 5 * time.Second}
+	if got := providerRetryDelay(rl, fallback); got != 5*time.Second {
+		t.Fatalf("rate limit: got %v want 5s", got)
 	}
 }

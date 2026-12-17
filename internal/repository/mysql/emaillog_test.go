@@ -33,7 +33,7 @@ func TestEmailLogRepo_InsertFindUpdate(t *testing.T) {
 		t.Fatalf("Insert: %v", err)
 	}
 
-	got, err := repo.FindByMessageID(context.Background(), messageID)
+	got, err := repo.FindByMessageID(context.Background(), tenant.ID, messageID)
 	if err != nil {
 		t.Fatalf("FindByMessageID: %v", err)
 	}
@@ -55,7 +55,7 @@ func TestEmailLogRepo_InsertFindUpdate(t *testing.T) {
 		t.Fatalf("UpdateStatus: %v", err)
 	}
 
-	got, err = repo.FindByMessageID(context.Background(), messageID)
+	got, err = repo.FindByMessageID(context.Background(), tenant.ID, messageID)
 	if err != nil {
 		t.Fatalf("FindByMessageID after update: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestEmailLogRepo_FindByMessageID_NotFound(t *testing.T) {
 	db := mysqltest.Open(t)
 	repo := mysqlrepo.NewEmailLogRepo(db)
 
-	_, err := repo.FindByMessageID(context.Background(), "missing-"+uuid.NewString())
+	_, err := repo.FindByMessageID(context.Background(), uuid.NewString(), "missing-"+uuid.NewString())
 	if !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("expected sql.ErrNoRows, got %v", err)
 	}
@@ -94,10 +94,10 @@ func TestEmailLogRepo_MessageIDCaseSensitive(t *testing.T) {
 		t.Fatalf("Insert: %v", err)
 	}
 
-	if _, err := repo.FindByMessageID(context.Background(), messageID); err != nil {
+	if _, err := repo.FindByMessageID(context.Background(), tenant.ID, messageID); err != nil {
 		t.Fatalf("FindByMessageID exact: %v", err)
 	}
-	if _, err := repo.FindByMessageID(context.Background(), strings.ToLower(messageID)); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := repo.FindByMessageID(context.Background(), tenant.ID, strings.ToLower(messageID)); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("expected case-sensitive message_id lookup, got %v", err)
 	}
 }
@@ -119,7 +119,7 @@ func TestEmailLogRepo_InsertNullRawEvent(t *testing.T) {
 		t.Fatalf("Insert: %v", err)
 	}
 
-	got, err := repo.FindByMessageID(context.Background(), messageID)
+	got, err := repo.FindByMessageID(context.Background(), tenant.ID, messageID)
 	if err != nil {
 		t.Fatalf("FindByMessageID: %v", err)
 	}

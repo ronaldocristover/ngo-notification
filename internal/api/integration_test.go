@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"ngo-notification/internal/api"
@@ -43,8 +44,17 @@ func newAPIEnv(t *testing.T, active bool) *apiEnv {
 		map[string]provider.Provider{"mock": mock},
 		tenantRepo, outboxRepo, emailLogRepo,
 	)
-	proc := &intake.Processor{Engine: eng, TenantRepo: tenantRepo}
-	app := api.NewRouter(eng, tenantRepo, emailLogRepo, proc, api.HealthChecks{Database: db.PingContext})
+	idempotencyRepo := mysqlrepo.NewIdempotencyRepo(db)
+	proc := &intake.Processor{
+		Engine:          eng,
+		TenantRepo:      tenantRepo,
+		IdempotencyRepo: idempotencyRepo,
+		IdempotencyTTL:  time.Minute,
+	}
+	app := api.NewRouter(eng, tenantRepo, emailLogRepo, proc, api.HealthChecks{Database: db.PingContext},
+		api.WithWebhookVerifier(api.AllowUnsignedWebhookVerifier()),
+		api.WithIdempotency(idempotencyRepo, time.Minute),
+	)
 
 	return &apiEnv{
 		app:          app,
@@ -55,7 +65,7 @@ func newAPIEnv(t *testing.T, active bool) *apiEnv {
 	}
 }
 
-func doAPIRequest(t *testing.T, app *fiber.App, method, path, apiKey, body string) (*http.Response, string) {
+func doAPIRequest(t *testing.T, app *fiber.App, method, path, apiKey, body string, extraHeaders ...map[string]string) (*http.Response, string) {
 	t.Helper()
 
 	req, err := http.NewRequest(method, path, strings.NewReader(body))
@@ -67,6 +77,11 @@ func doAPIRequest(t *testing.T, app *fiber.App, method, path, apiKey, body strin
 	}
 	if apiKey != "" {
 		req.Header.Set("X-API-Key", apiKey)
+	}
+	for _, headers := range extraHeaders {
+		for key, value := range headers {
+			req.Header.Set(key, value)
+		}
 	}
 
 	resp, err := app.Test(req, -1)
@@ -112,7 +127,7 @@ func TestIntegrationAPI_Intake(t *testing.T) {
 		t.Fatalf("unexpected subject: %q", env.mock.Sent[0].Email.Subject)
 	}
 
-	elog, err := env.emailLogRepo.FindByMessageID(t.Context(), "mock_msg_id")
+	elog, err := env.emailLogRepo.FindByMessageID(t.Context(), env.tenant.ID, "mock_msg_id")
 	if err != nil {
 		t.Fatalf("FindByMessageID: %v", err)
 	}
@@ -261,5 +276,127 @@ func TestIntegrationAPI_SendProviderFailure(t *testing.T) {
 	}
 	if status != string(domain.OutboxStatusRetrying) || retryCount != 1 {
 		t.Fatalf("unexpected outbox state: status=%s retry=%d", status, retryCount)
+	}
+}
+
+func TestIntegrationAPI_IdempotencyIntake(t *testing.T) {
+	env := newAPIEnv(t, true)
+	body := `{"idempotency_key":"body-key","channel":"email","email":{"to":["ana@test.com"],"template_id":"local-welcome-en","variables":{"first_name":"Ana"}}}`
+	headers := map[string]string{"Idempotency-Key": "intake-key-1"}
+
+	resp, first := doAPIRequest(t, env.app, http.MethodPost, "/v1/notifications", env.tenant.APIKey, body, headers)
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("first intake: expected 202, got %d: %s", resp.StatusCode, first)
+	}
+	resp, second := doAPIRequest(t, env.app, http.MethodPost, "/v1/notifications", env.tenant.APIKey, body, headers)
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("second intake: expected 202, got %d: %s", resp.StatusCode, second)
+	}
+	if first != second {
+		t.Fatalf("expected identical idempotent response, got %s vs %s", first, second)
+	}
+	if len(env.mock.Sent) != 1 {
+		t.Fatalf("expected 1 provider call, got %d", len(env.mock.Sent))
+	}
+	var outboxCount int
+	if err := env.db.QueryRow(`SELECT COUNT(*) FROM outbox WHERE tenant_id = ?`, env.tenant.ID).Scan(&outboxCount); err != nil {
+		t.Fatalf("count outbox: %v", err)
+	}
+	if outboxCount != 1 {
+		t.Fatalf("expected 1 outbox row, got %d", outboxCount)
+	}
+
+	conflictBody := `{"idempotency_key":"body-key","channel":"email","email":{"to":["other@test.com"],"template_id":"local-welcome-en","variables":{"first_name":"Bo"}}}`
+	resp, raw := doAPIRequest(t, env.app, http.MethodPost, "/v1/notifications", env.tenant.APIKey, conflictBody, headers)
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("conflict: expected 409, got %d: %s", resp.StatusCode, raw)
+	}
+}
+
+func TestIntegrationAPI_IdempotencyBodyKey(t *testing.T) {
+	env := newAPIEnv(t, true)
+	body := `{"idempotency_key":"body-only","channel":"email","email":{"to":["ana@test.com"],"template_id":"local-welcome-en","variables":{"first_name":"Ana"}}}`
+
+	resp, first := doAPIRequest(t, env.app, http.MethodPost, "/v1/notifications", env.tenant.APIKey, body)
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("first intake: expected 202, got %d: %s", resp.StatusCode, first)
+	}
+	resp, second := doAPIRequest(t, env.app, http.MethodPost, "/v1/notifications", env.tenant.APIKey, body)
+	if resp.StatusCode != http.StatusAccepted || first != second {
+		t.Fatalf("second intake: expected 202 identical, got %d: %s vs %s", resp.StatusCode, second, first)
+	}
+	if len(env.mock.Sent) != 1 {
+		t.Fatalf("expected 1 provider call, got %d", len(env.mock.Sent))
+	}
+}
+
+func TestIntegrationAPI_IdempotencyLegacySend(t *testing.T) {
+	env := newAPIEnv(t, true)
+	body := `{"to":["user@test.com"],"subject":"Hello","html_body":"<h1>Hi</h1>"}`
+	headers := map[string]string{"Idempotency-Key": "send-key-1"}
+
+	resp, first := doAPIRequest(t, env.app, http.MethodPost, "/api/v1/send", env.tenant.APIKey, body, headers)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("first send: expected 200, got %d: %s", resp.StatusCode, first)
+	}
+	resp, second := doAPIRequest(t, env.app, http.MethodPost, "/api/v1/send", env.tenant.APIKey, body, headers)
+	if resp.StatusCode != http.StatusOK || first != second {
+		t.Fatalf("second send: expected 200 identical, got %d: %s vs %s", resp.StatusCode, second, first)
+	}
+	if len(env.mock.Sent) != 1 {
+		t.Fatalf("expected 1 provider call, got %d", len(env.mock.Sent))
+	}
+
+	resp, raw := doAPIRequest(t, env.app, http.MethodPost, "/api/v1/send", env.tenant.APIKey,
+		`{"to":["other@test.com"],"subject":"Hello"}`, headers)
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("conflict: expected 409, got %d: %s", resp.StatusCode, raw)
+	}
+}
+
+func TestIntegrationAPI_IdempotencyProviderFailure(t *testing.T) {
+	env := newAPIEnv(t, true)
+	env.mock.ShouldFail = true
+	body := `{"to":["user@test.com"],"subject":"Hello"}`
+	headers := map[string]string{"Idempotency-Key": "send-fail-key"}
+
+	resp, first := doAPIRequest(t, env.app, http.MethodPost, "/api/v1/send", env.tenant.APIKey, body, headers)
+	if resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("first send: expected 500, got %d: %s", resp.StatusCode, first)
+	}
+	mockCalls := len(env.mock.Sent)
+	resp, _ = doAPIRequest(t, env.app, http.MethodPost, "/api/v1/send", env.tenant.APIKey, body, headers)
+	if resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("duplicate send: expected 500, got %d", resp.StatusCode)
+	}
+	if len(env.mock.Sent) != mockCalls {
+		t.Fatalf("duplicate request called provider again: %d -> %d", mockCalls, len(env.mock.Sent))
+	}
+	var outboxCount int
+	if err := env.db.QueryRow(`SELECT COUNT(*) FROM outbox WHERE tenant_id = ?`, env.tenant.ID).Scan(&outboxCount); err != nil {
+		t.Fatalf("count outbox: %v", err)
+	}
+	if outboxCount != 1 {
+		t.Fatalf("expected 1 outbox row, got %d", outboxCount)
+	}
+}
+
+func TestIntegrationAPI_TenantScopedStatus(t *testing.T) {
+	env := newAPIEnv(t, true)
+	sendBody := `{"to":["user@test.com"],"subject":"Hello"}`
+	resp, raw := doAPIRequest(t, env.app, http.MethodPost, "/api/v1/send", env.tenant.APIKey, sendBody)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("send: expected 200, got %d: %s", resp.StatusCode, raw)
+	}
+
+	other := mysqltest.CreateTenant(t, env.db, true)
+	resp, raw = doAPIRequest(t, env.app, http.MethodGet, "/api/v1/emails/mock_msg_id", other.APIKey, "")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("foreign tenant status: expected 404, got %d: %s", resp.StatusCode, raw)
+	}
+
+	resp, raw = doAPIRequest(t, env.app, http.MethodGet, "/api/v1/emails/mock_msg_id", env.tenant.APIKey, "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("own tenant status: expected 200, got %d: %s", resp.StatusCode, raw)
 	}
 }

@@ -56,11 +56,11 @@ func TestSchema_UniqueAPIKey(t *testing.T) {
 	tenant := mysqltest.CreateTenant(t, db, true)
 
 	_, err := db.Exec(
-		`INSERT INTO tenants (id, name, api_key, is_active) VALUES (?, ?, ?, ?)`,
-		uuid.NewString(), "Duplicate", tenant.APIKey, true,
+		`INSERT INTO tenant_api_keys (id, tenant_id, key_hash, label) VALUES (?, ?, ?, ?)`,
+		uuid.NewString(), tenant.ID, mysqltest.HashAPIKey(tenant.APIKey), "dup",
 	)
 	if err == nil {
-		t.Fatal("expected duplicate api_key to be rejected")
+		t.Fatal("expected duplicate key_hash to be rejected")
 	}
 }
 
@@ -133,11 +133,18 @@ func TestSchema_APIKeyCaseSensitive(t *testing.T) {
 
 	id := uuid.NewString()
 	apiKey := "MixedCase-" + uuid.NewString()
+	hash := mysqltest.HashAPIKey(apiKey)
 	if _, err := db.Exec(
 		`INSERT INTO tenants (id, name, api_key, is_active) VALUES (?, ?, ?, 1)`,
-		id, "Case Test", apiKey,
+		id, "Case Test", hash,
 	); err != nil {
 		t.Fatalf("insert tenant: %v", err)
+	}
+	if _, err := db.Exec(
+		`INSERT INTO tenant_api_keys (id, tenant_id, key_hash, label) VALUES (?, ?, ?, ?)`,
+		uuid.NewString(), id, hash, "case-test",
+	); err != nil {
+		t.Fatalf("insert api key: %v", err)
 	}
 	t.Cleanup(func() {
 		mysqltest.DeleteTenant(t, db, id)

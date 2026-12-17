@@ -212,10 +212,19 @@ func (r *testOutboxRepo) Insert(ctx context.Context, o *domain.Outbox) error { r
 func (r *testOutboxRepo) FetchForRetry(ctx context.Context, limit int, now time.Time) ([]domain.Outbox, error) {
     return nil, nil
 }
+func (r *testOutboxRepo) ClaimForRetry(ctx context.Context, workerID string, limit int, now time.Time, lease time.Duration) ([]domain.Outbox, error) {
+    return nil, nil
+}
 func (r *testOutboxRepo) UpdateStatus(ctx context.Context, id string, status domain.OutboxStatus, lastErr string) error {
     return nil
 }
+func (r *testOutboxRepo) UpdateStatusClaimed(ctx context.Context, id, workerID string, status domain.OutboxStatus, lastErr string) error {
+    return nil
+}
 func (r *testOutboxRepo) IncrementRetry(ctx context.Context, id string, nextRetryAt time.Time) error {
+    return nil
+}
+func (r *testOutboxRepo) IncrementRetryClaimed(ctx context.Context, id, workerID string, nextRetryAt time.Time, lastErr string) error {
     return nil
 }
 
@@ -225,6 +234,6 @@ func (r *testEmailLogRepo) Insert(ctx context.Context, el *domain.EmailLog) erro
 func (r *testEmailLogRepo) UpdateStatus(ctx context.Context, msgID string, status domain.EmailLogStatus, raw map[string]interface{}) error {
     return nil
 }
-func (r *testEmailLogRepo) FindByMessageID(ctx context.Context, msgID string) (*domain.EmailLog, error) {
+func (r *testEmailLogRepo) FindByMessageID(ctx context.Context, tenantID, msgID string) (*domain.EmailLog, error) {
     return &domain.EmailLog{MessageID: msgID, Status: domain.EmailLogDelivered}, nil
 }

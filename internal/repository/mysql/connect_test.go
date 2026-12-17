@@ -189,3 +189,31 @@ func TestTenantRepo_GetProviderConfigs_None(t *testing.T) {
 		t.Fatalf("expected no configs, got %d", len(configs))
 	}
 }
+
+func TestTenantRepo_FindByAPIKey_RevokedAndExpired(t *testing.T) {
+	db := mysqltest.Open(t)
+	repo := mysqlrepo.NewTenantRepo(db, nil)
+
+	revoked := mysqltest.CreateTenant(t, db, true)
+	if _, err := db.Exec(
+		`UPDATE tenant_api_keys SET revoked_at = UTC_TIMESTAMP(6) WHERE tenant_id = ? AND key_hash = ?`,
+		revoked.ID, crypto.HashAPIKey(revoked.APIKey),
+	); err != nil {
+		t.Fatalf("revoke key: %v", err)
+	}
+	if _, err := repo.FindByAPIKey(context.Background(), revoked.APIKey); err == nil {
+		t.Fatal("expected revoked API key to be rejected")
+	}
+
+	expired := mysqltest.CreateTenant(t, db, true)
+	if _, err := db.Exec(
+		`UPDATE tenant_api_keys SET expires_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 MINUTE)
+		 WHERE tenant_id = ? AND key_hash = ?`,
+		expired.ID, crypto.HashAPIKey(expired.APIKey),
+	); err != nil {
+		t.Fatalf("expire key: %v", err)
+	}
+	if _, err := repo.FindByAPIKey(context.Background(), expired.APIKey); err == nil {
+		t.Fatal("expected expired API key to be rejected")
+	}
+}

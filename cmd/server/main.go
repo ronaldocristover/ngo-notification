@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"strconv"
 	"syscall"
+	"time"
 
 	"github.com/joho/godotenv"
 	"ngo-notification/internal/api"
@@ -19,6 +20,7 @@ import (
 	"ngo-notification/internal/intake"
 	"ngo-notification/internal/natsjs"
 	"ngo-notification/internal/provider"
+	"ngo-notification/internal/ratelimit"
 	"ngo-notification/internal/repository/mysql"
 	"ngo-notification/internal/worker"
 )
@@ -61,6 +63,7 @@ func main() {
 	tenantRepo := mysql.NewTenantRepo(db, encKey)
 	outboxRepo := mysql.NewOutboxRepo(db)
 	emailLogRepo := mysql.NewEmailLogRepo(db)
+	idempotencyRepo := mysql.NewIdempotencyRepo(db)
 
 	providers := map[string]provider.Provider{
 		"sendgrid": provider.NewSendGrid(),
@@ -69,13 +72,23 @@ func main() {
 	}
 
 	eng := engine.New(providers, tenantRepo, outboxRepo, emailLogRepo)
-	proc := &intake.Processor{Engine: eng, TenantRepo: tenantRepo}
-	wrk := worker.New(eng, outboxRepo)
+	proc := &intake.Processor{
+		Engine:          eng,
+		TenantRepo:      tenantRepo,
+		IdempotencyRepo: idempotencyRepo,
+		IdempotencyTTL:  cfg.IdempotencyTTL,
+	}
+	wrk := worker.New(
+		eng, outboxRepo,
+		worker.WithConcurrency(cfg.WorkerConcurrency),
+		worker.WithLease(cfg.WorkerLease),
+	)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	go wrk.Start(ctx)
+	go cleanupIdempotency(ctx, idempotencyRepo, time.Hour)
 
 	var natsClient *natsjs.Client
 	if cfg.NATSURL != "" {
@@ -92,8 +105,8 @@ func main() {
 		}
 		go func() {
 			slog.Info("nats inbound consumer starting", "url", cfg.NATSURL)
-			err := natsjs.Consume(ctx, nc.JS, slog.Default(), func(c context.Context, apiKey string, body []byte) error {
-				_, err := proc.Process(c, apiKey, body)
+			err := natsjs.Consume(ctx, nc.JS, slog.Default(), func(c context.Context, apiKey, idempotencyKey string, body []byte) error {
+				_, err := proc.Enqueue(c, apiKey, idempotencyKey, body)
 				return err
 			})
 			if err != nil && ctx.Err() == nil {
@@ -117,7 +130,33 @@ func main() {
 		}
 	}
 
-	app := api.NewRouter(eng, tenantRepo, emailLogRepo, proc, healthChecks)
+	allowUnsigned := cfg.AppEnv == "dev" || cfg.AppEnv == "development"
+	verifier, err := api.NewWebhookVerifier(
+		cfg.SendGridWebhookPublicKey,
+		cfg.SendGridWebhookMaxAge,
+		allowUnsigned,
+	)
+	if err != nil {
+		slog.Error("invalid sendgrid webhook public key", "error", err)
+		os.Exit(1)
+	}
+	if cfg.SendGridWebhookPublicKey == "" && allowUnsigned {
+		slog.Warn("SENDGRID_WEBHOOK_PUBLIC_KEY not set; unsigned webhooks allowed in dev")
+	}
+
+	routerOpts := []api.RouterOption{
+		api.WithWebhookVerifier(verifier),
+		api.WithHTTPLimits(cfg.HTTPBodyLimit, cfg.HTTPReadTimeout, cfg.HTTPWriteTimeout),
+		api.WithIdempotency(idempotencyRepo, cfg.IdempotencyTTL),
+	}
+	if cfg.RateLimitEnabled {
+		limiter := ratelimit.NewMySQLLimiter(db)
+		routerOpts = append(routerOpts,
+			api.WithRateLimiter(limiter, cfg.RateLimitPerMinute, time.Minute),
+			api.WithAuthFailureLimiter(limiter, cfg.AuthFailureLimit, cfg.AuthFailureWindow),
+		)
+	}
+	app := api.NewRouter(eng, tenantRepo, emailLogRepo, proc, healthChecks, routerOpts...)
 
 	go func() {
 		slog.Info("server starting", "port", cfg.Port)
@@ -134,4 +173,24 @@ func main() {
 	slog.Info("shutting down server")
 	cancel()
 	app.Shutdown()
+}
+
+func cleanupIdempotency(ctx context.Context, repo *mysql.IdempotencyRepo, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			n, err := repo.DeleteExpired(ctx, time.Now().UTC(), 1000)
+			if err != nil {
+				slog.ErrorContext(ctx, "cleanup idempotency keys failed", "error", err)
+				continue
+			}
+			if n > 0 {
+				slog.InfoContext(ctx, "cleaned expired idempotency keys", "count", n)
+			}
+		}
+	}
 }

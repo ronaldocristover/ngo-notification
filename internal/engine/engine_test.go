@@ -221,11 +221,23 @@ func (r *memOutboxRepo) FetchForRetry(ctx context.Context, limit int, now time.T
     return nil, nil
 }
 
+func (r *memOutboxRepo) ClaimForRetry(ctx context.Context, workerID string, limit int, now time.Time, lease time.Duration) ([]domain.Outbox, error) {
+    return nil, nil
+}
+
 func (r *memOutboxRepo) UpdateStatus(ctx context.Context, id string, status domain.OutboxStatus, lastErr string) error {
     return nil
 }
 
+func (r *memOutboxRepo) UpdateStatusClaimed(ctx context.Context, id, workerID string, status domain.OutboxStatus, lastErr string) error {
+    return nil
+}
+
 func (r *memOutboxRepo) IncrementRetry(ctx context.Context, id string, nextRetryAt time.Time) error {
+    return nil
+}
+
+func (r *memOutboxRepo) IncrementRetryClaimed(ctx context.Context, id, workerID string, nextRetryAt time.Time, lastErr string) error {
     return nil
 }
 
@@ -249,6 +261,6 @@ func (r *memEmailLogRepo) UpdateStatus(ctx context.Context, messageID string, st
     return nil
 }
 
-func (r *memEmailLogRepo) FindByMessageID(ctx context.Context, messageID string) (*domain.EmailLog, error) {
+func (r *memEmailLogRepo) FindByMessageID(ctx context.Context, tenantID, messageID string) (*domain.EmailLog, error) {
     return &domain.EmailLog{MessageID: messageID, Status: domain.EmailLogDelivered}, nil
 }
