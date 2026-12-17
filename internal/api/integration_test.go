@@ -44,7 +44,7 @@ func newAPIEnv(t *testing.T, active bool) *apiEnv {
 		tenantRepo, outboxRepo, emailLogRepo,
 	)
 	proc := &intake.Processor{Engine: eng, TenantRepo: tenantRepo}
-	app := api.NewRouter(eng, tenantRepo, emailLogRepo, proc)
+	app := api.NewRouter(eng, tenantRepo, emailLogRepo, proc, api.HealthChecks{Database: db.PingContext})
 
 	return &apiEnv{
 		app:          app,

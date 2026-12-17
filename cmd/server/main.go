@@ -106,7 +106,7 @@ func main() {
 	}
 
 	healthChecks := api.HealthChecks{
-		Database: pg.Ping,
+		Database: db.PingContext,
 	}
 	if natsClient != nil {
 		healthChecks.NATS = func(context.Context) error {
