@@ -45,6 +45,8 @@ jobs:
         run: go test ./... -count=1
       - name: Test (race)
         run: go test -race ./... -count=1
+      - name: Coverage
+        run: make test-cover
       - name: Build
         run: go build -o /dev/null ./cmd/server/
 
