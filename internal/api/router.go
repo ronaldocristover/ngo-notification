@@ -13,6 +13,7 @@ func NewRouter(
 	tenantRepo repository.TenantRepository,
 	emailLogRepo repository.EmailLogRepository,
 	proc *intake.Processor,
+	healthChecks HealthChecks,
 ) *fiber.App {
 	app := fiber.New(fiber.Config{
 		AppName: "notification-svc",
@@ -24,7 +25,7 @@ func NewRouter(
 
 	handler := NewHandler(eng, emailLogRepo, proc)
 
-	app.Get("/health", HealthCheck)
+	app.Get("/health", NewHealthHandler(healthChecks))
 
 	app.Post("/v1/notifications", handler.IntakeNotifications)
 

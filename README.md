@@ -110,10 +110,34 @@ make dev
 GET /health
 ```
 
-Response `200 OK`:
+Response `200 OK` when the database is reachable and a configured NATS
+connection is up. `nats` is reported as `disabled` when `NATS_URL` is not set.
+
 ```json
-{ "status": "ok" }
+{
+  "status": "ok",
+  "checks": {
+    "database": "up",
+    "nats": "up"
+  }
+}
 ```
+
+Response `503 Service Unavailable` when the database is down or NATS is
+configured but disconnected:
+
+```json
+{
+  "status": "unavailable",
+  "checks": {
+    "database": "up",
+    "nats": "down"
+  }
+}
+```
+
+The container healthcheck runs `/server -healthcheck`, which probes
+`http://127.0.0.1:${PORT}/health`.
 
 ### Send Email
 
@@ -274,6 +298,7 @@ openssl rand -hex 32
 | `DATABASE_URL` | `postgres://...` | Postgres connection string |
 | `LOG_LEVEL` | `info` | Log level (debug/info/warn/error) |
 | `ENCRYPTION_KEY` | — | Hex-encoded 32-byte AES key untuk encrypt provider config |
+| `NATS_URL` | — | NATS/JetStream URL; enables inbound consumer and NATS health check |
 
 
 

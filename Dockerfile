@@ -31,4 +31,7 @@ COPY --from=builder /app/server /server
 
 EXPOSE 8080
 
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
+    CMD ["/server", "-healthcheck"]
+
 ENTRYPOINT ["/server"]

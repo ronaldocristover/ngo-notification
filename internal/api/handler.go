@@ -144,8 +144,3 @@ func (h *Handler) WebhookSendGrid(c *fiber.Ctx) error {
     return c.SendStatus(fiber.StatusOK)
 }
 
-func HealthCheck(c *fiber.Ctx) error {
-    return c.JSON(fiber.Map{
-        "status": "ok",
-    })
-}
