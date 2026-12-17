@@ -2,7 +2,7 @@ services:
   mysql:
     image: mysql:8.0
     environment:
-      MYSQL_DATABASE: notification_svc
+      MYSQL_DATABASE: ngo_notification
       MYSQL_USER: notification
       MYSQL_PASSWORD: ${DB_PASSWORD:-notification}
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root}
@@ -47,7 +47,7 @@ services:
     environment:
       PORT: 8080
       APP_ENV: ${APP_ENV:-dev}
-      DATABASE_URL: "notification:${DB_PASSWORD:-notification}@tcp(mysql:3306)/notification_svc?parseTime=true&loc=UTC&timeTruncate=1us&charset=utf8mb4&tinyInt1IsBool=true&time_zone=%27%2B00%3A00%27"
+      DATABASE_URL: "notification:${DB_PASSWORD:-notification}@tcp(mysql:3306)/ngo_notification?parseTime=true&loc=UTC&timeTruncate=1us&charset=utf8mb4&tinyInt1IsBool=true&time_zone=%27%2B00%3A00%27"
       LOG_LEVEL: ${LOG_LEVEL:-info}
       # Prefer shared master-be NATS (compose.dev nats on host :4222). Override with
       # NATS_URL=nats://nats:4222 to use the local nats service in this compose file.

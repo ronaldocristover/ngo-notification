@@ -2,7 +2,7 @@
 
 ## Overview
 
-The Notification Service is a multi-tenant email dispatch system built in Go. It accepts email requests via HTTP, routes them through pluggable providers (SendGrid, SMTP, Mock), persists an outbox for reliability, and tracks delivery status via webhooks.
+The ngo-notification service is a multi-tenant email dispatch system built in Go. It accepts email requests via HTTP, routes them through pluggable providers (SendGrid, SMTP, Mock), persists an outbox for reliability, and tracks delivery status via webhooks.
 
 ## Components
 

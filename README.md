@@ -1,4 +1,4 @@
-# Notification Service
+# ngo-notification
 
 Multi-tenant email notification service with pluggable providers (SendGrid, SMTP, Mock) built in Go.
 
@@ -330,7 +330,7 @@ openssl rand -hex 32
 | Env | Default | Description |
 |-----|---------|-------------|
 | `PORT` | `8080` | HTTP port |
-| `DATABASE_URL` | `notification:notification@tcp(localhost:3306)/notification_svc?...` | MySQL DSN (`parseTime=true&loc=UTC`) |
+| `DATABASE_URL` | `notification:notification@tcp(localhost:3306)/ngo_notification?...` | MySQL DSN (`parseTime=true&loc=UTC`) |
 | `LOG_LEVEL` | `info` | Log level (debug/info/warn/error) |
 | `ENCRYPTION_KEY` | — | Hex-encoded 32-byte AES key untuk encrypt provider config |
 | `NATS_URL` | — | NATS/JetStream URL; enables inbound consumer and NATS health check |
@@ -354,16 +354,16 @@ openssl rand -hex 32
 
 ```bash
 # Build
-docker build -t notification-svc .
+docker build -t ngo-notification .
 
 # Run with compose (mysql + mailhog + app)
 docker compose up -d
 
 # Run standalone
 docker run -p 8080:8080 \
-  -e DATABASE_URL='notification:notification@tcp(host:3306)/notification_svc?parseTime=true&loc=UTC' \
+  -e DATABASE_URL='notification:notification@tcp(host:3306)/ngo_notification?parseTime=true&loc=UTC' \
   -e ENCRYPTION_KEY=$(openssl rand -hex 32) \
-  notification-svc
+  ngo-notification
 ```
 
 **Security**: Container jalan sebagai non-root, `read_only: true`, `cap_drop: ALL`, `no-new-privileges`.
@@ -379,7 +379,7 @@ GitHub Actions and Bitbucket Pipelines workflows are configured:
 Both pipelines run on every push and pull request to the `main` branch.
 
 On a successful push to `main`, GitHub Actions also pushes
-`${DOCR_REGISTRY}/ngo-notification-dev` tagged with the commit SHA and `latest`,
+`${DOCR_REGISTRY}/ngo-notification` tagged with the commit SHA and `latest`,
 then calls the Dokploy development webhook. Required variable: `DOCR_REGISTRY`.
 Required secrets: `DIGITALOCEAN_ACCESS_TOKEN`, `DOKPLOY_WEBHOOK_NOTIFICATION`.
 

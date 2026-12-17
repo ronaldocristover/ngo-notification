@@ -1,8 +1,8 @@
 .PHONY: run build test test-v test-integration test-nats test-race test-cover dev db-up db-migrate docker-up docker-down clean
 
-APP_NAME = notification-svc
+APP_NAME = ngo-notification
 
-MYSQL_TEST_DSN ?= notification:notification@tcp(127.0.0.1:3306)/notification_svc?parseTime=true&loc=UTC&timeTruncate=1us&charset=utf8mb4&tinyInt1IsBool=true&multiStatements=true&time_zone=%27%2B00%3A00%27
+MYSQL_TEST_DSN ?= notification:notification@tcp(127.0.0.1:3306)/ngo_notification?parseTime=true&loc=UTC&timeTruncate=1us&charset=utf8mb4&tinyInt1IsBool=true&multiStatements=true&time_zone=%27%2B00%3A00%27
 COVER_MIN ?= 80
 NATS_TEST_URL ?= nats://127.0.0.1:4223
 
@@ -40,7 +40,7 @@ db-migrate:
 	@set -e; for f in migrations/*.sql; do \
 		echo "applying $$f"; \
 		docker compose exec -T -e MYSQL_PWD=$${DB_PASSWORD:-notification} mysql \
-			mysql -u notification notification_svc < "$$f"; \
+			mysql -u notification ngo_notification < "$$f"; \
 	done
 
 dev:

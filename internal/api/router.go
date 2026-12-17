@@ -82,7 +82,7 @@ func NewRouter(
 	}
 
 	app := fiber.New(fiber.Config{
-		AppName:      "notification-svc",
+		AppName:      "ngo-notification",
 		BodyLimit:    cfg.bodyLimit,
 		ReadTimeout:  cfg.readTimeout,
 		WriteTimeout: cfg.writeTimeout,

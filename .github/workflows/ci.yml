@@ -20,7 +20,7 @@ jobs:
       mysql:
         image: mysql:8.0
         env:
-          MYSQL_DATABASE: notification_svc
+          MYSQL_DATABASE: ngo_notification
           MYSQL_USER: notification
           MYSQL_PASSWORD: notification
           MYSQL_ROOT_PASSWORD: root
@@ -32,7 +32,7 @@ jobs:
           --health-timeout=3s
           --health-retries=20
     env:
-      MYSQL_TEST_DSN: "notification:notification@tcp(127.0.0.1:3306)/notification_svc?parseTime=true&loc=UTC&timeTruncate=1us&charset=utf8mb4&tinyInt1IsBool=true&multiStatements=true&time_zone=%27%2B00%3A00%27"
+      MYSQL_TEST_DSN: "notification:notification@tcp(127.0.0.1:3306)/ngo_notification?parseTime=true&loc=UTC&timeTruncate=1us&charset=utf8mb4&tinyInt1IsBool=true&multiStatements=true&time_zone=%27%2B00%3A00%27"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -91,10 +91,10 @@ jobs:
           context: .
           push: true
           tags: |
-            ${{ vars.DOCR_REGISTRY }}/ngo-notification-dev:${{ github.sha }}
-            ${{ vars.DOCR_REGISTRY }}/ngo-notification-dev:latest
-          cache-from: type=gha,scope=ngo-notification-dev
-          cache-to: type=gha,mode=max,scope=ngo-notification-dev
+            ${{ vars.DOCR_REGISTRY }}/ngo-notification:${{ github.sha }}
+            ${{ vars.DOCR_REGISTRY }}/ngo-notification:latest
+          cache-from: type=gha,scope=ngo-notification
+          cache-to: type=gha,mode=max,scope=ngo-notification
       - name: Call Dokploy development webhook
         env:
           WEBHOOK_URL: ${{ secrets.DOKPLOY_WEBHOOK_NOTIFICATION }}

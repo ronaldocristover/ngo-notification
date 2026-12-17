@@ -30,7 +30,7 @@ type Config struct {
 func Load() Config {
 	return Config{
 		Port:                     getEnvInt("PORT", 8080),
-		DatabaseURL:              getEnv("DATABASE_URL", "notification:notification@tcp(localhost:3306)/notification_svc?parseTime=true&loc=UTC&timeTruncate=1us&charset=utf8mb4&tinyInt1IsBool=true&time_zone=%27%2B00%3A00%27"),
+		DatabaseURL:              getEnv("DATABASE_URL", "notification:notification@tcp(localhost:3306)/ngo_notification?parseTime=true&loc=UTC&timeTruncate=1us&charset=utf8mb4&tinyInt1IsBool=true&time_zone=%27%2B00%3A00%27"),
 		LogLevel:                 getEnv("LOG_LEVEL", "info"),
 		EncryptionKey:            getEnv("ENCRYPTION_KEY", ""),
 		NATSURL:                  getEnv("NATS_URL", ""),
