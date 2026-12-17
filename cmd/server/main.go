@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
+	"flag"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -21,8 +24,19 @@ import (
 )
 
 func main() {
+	healthcheck := flag.Bool("healthcheck", false, "probe /health and exit")
+	flag.Parse()
+
 	godotenv.Load()
 	cfg := config.Load()
+
+	if *healthcheck {
+		if err := probeHealth(cfg.Port); err != nil {
+			fmt.Fprintln(os.Stderr, "healthcheck:", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
 		Level: slog.LevelInfo,
@@ -58,19 +72,19 @@ func main() {
 	proc := &intake.Processor{Engine: eng, TenantRepo: tenantRepo}
 	wrk := worker.New(eng, outboxRepo)
 
-	app := api.NewRouter(eng, tenantRepo, emailLogRepo, proc)
-
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	go wrk.Start(ctx)
 
+	var natsClient *natsjs.Client
 	if cfg.NATSURL != "" {
 		nc, err := natsjs.Connect(cfg.NATSURL, "ngo-notification")
 		if err != nil {
 			slog.Error("nats connection failed", "error", err)
 			os.Exit(1)
 		}
+		natsClient = nc
 		defer nc.Close()
 		if err := nc.EnsureStream(ctx); err != nil {
 			slog.Error("ensure notifications stream failed", "error", err)
@@ -90,6 +104,20 @@ func main() {
 	} else {
 		slog.Warn("NATS_URL not set — inbound JetStream consumer disabled; HTTP /v1/notifications still available")
 	}
+
+	healthChecks := api.HealthChecks{
+		Database: pg.Ping,
+	}
+	if natsClient != nil {
+		healthChecks.NATS = func(context.Context) error {
+			if !natsClient.NC.IsConnected() {
+				return errors.New("nats not connected")
+			}
+			return nil
+		}
+	}
+
+	app := api.NewRouter(eng, tenantRepo, emailLogRepo, proc, healthChecks)
 
 	go func() {
 		slog.Info("server starting", "port", cfg.Port)
