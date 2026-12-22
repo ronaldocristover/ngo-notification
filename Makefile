@@ -1,4 +1,4 @@
-.PHONY: run build test test-v test-integration test-nats test-race test-cover dev db-up db-migrate docker-up docker-down clean
+.PHONY: run build test test-v test-integration test-nats test-race test-cover test-notification-unit test-notification-integration test-notification-all dev db-up db-migrate docker-up docker-down clean
 
 APP_NAME = ngo-notification
 
@@ -32,6 +32,15 @@ test-cover:
 	@total=$$(go tool cover -func=coverage.out | tail -1 | awk '{print $$3}' | tr -d '%'); \
 	awk -v t="$$total" -v m="$(COVER_MIN)" 'BEGIN { if (t+0 < m+0) { printf "coverage %.1f%% < %s%%\n", t, m; exit 1 } printf "coverage %.1f%% >= %s%%\n", t, m }'
 	@rm -f coverage.out
+test-notification-unit:
+	./scripts/test-notification.sh unit
+
+test-notification-integration:
+	./scripts/test-notification.sh integration
+
+test-notification-all:
+	./scripts/test-notification.sh all
+
 
 db-up:
 	docker compose up -d mysql mailhog
