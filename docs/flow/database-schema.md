@@ -17,7 +17,7 @@ MySQL 8.0+. All timestamps are stored as UTC `DATETIME(6)`; the app DSN uses `pa
 ```
 id       = 11000000-0000-0000-0000-000000000001
 name     = 'Default App'
-api_key  = 'dev-notify-key'
+api_key  = SHA2('dev-notify-key', 256)  -- hash; raw dev key seeded in tenant_api_keys
 is_active = 1
 ```
 
@@ -25,13 +25,23 @@ is_active = 1
 
 | Column | Type | Constraints |
 |--------|------|-------------|
-| `id` | CHAR(36) ASCII | PK, supplied by app/seed |
-| `tenant_id` | CHAR(36) ASCII | NOT NULL, FK → `tenants(id)` ON DELETE CASCADE |
+| `id` | CHAR(36) ASCII (`ascii_bin`) | PK, supplied by app |
+| `tenant_id` | CHAR(36) ASCII (`ascii_bin`) | NOT NULL, FK → `tenants(id)` ON DELETE CASCADE |
 | `provider_name` | VARCHAR(50) | NOT NULL |
 | `config` | JSON | NOT NULL |
-| `config_encrypted` | BLOB | nullable |
+| `config_encrypted` | BLOB | NULL |
 | `is_default` | TINYINT(1) | NOT NULL, DEFAULT `0` |
 | `created_at` | DATETIME(6) | NOT NULL, DEFAULT `CURRENT_TIMESTAMP(6)` |
+
+**Indexes and constraints:**
+```sql
+PRIMARY KEY (id)
+KEY idx_tenant_providers_tenant (tenant_id)
+CONSTRAINT fk_tenant_providers_tenant FOREIGN KEY (tenant_id)
+    REFERENCES tenants(id) ON DELETE CASCADE
+```
+
+There is no unique constraint on (`tenant_id`, `provider_name`). Single-row provider reads (`GetProviderConfig`) and upserts pick the row ordered by `is_default DESC, created_at ASC LIMIT 1`; upsert updates that existing row (`FOR UPDATE`) or inserts a new row, preserving `id` and `created_at` on update. The list endpoint returns all rows for the tenant (`ListProviderConfigs`, ordered `provider_name`, `created_at`).
 
 **Seed:**
 ```
@@ -42,13 +52,15 @@ config        = {"api_key":"","from_email":"noreply@ngo.local","from_name":"NGO"
 is_default    = 1
 ```
 
-### Encryption
+### `config` vs `config_encrypted`
 
-Provider configurations can be stored:
-- **Plaintext:** In the `config` JSON column (dev fallback)
-- **Encrypted:** AES-256-GCM ciphertext in `config_encrypted` BLOB column
-
-When `ENCRYPTION_KEY` is set, the app decrypts `config_encrypted` at read time. When empty, it falls back to the plaintext `config` column with a startup warning.
+- **`config` (JSON, NOT NULL):** provider configuration without secrets for API-written rows. `PUT /api/v1/providers/sendgrid` always writes `JSON_OBJECT()` (`{}`) here. Legacy/seed rows (such as the local SMTP seed) may contain plaintext config; those rows remain readable on the send path and are masked in responses.
+- **`config_encrypted` (BLOB, NULL):** AES-256-GCM ciphertext of the JSON `ProviderConfig` (`api_key`, `from_email`, `from_name`, plus legacy optional fields), prefixed with a random 12-byte GCM nonce (`nonce || ciphertext`). Key is `ENCRYPTION_KEY` (hex-encoded 32-byte key, 64 hex chars). NULL for legacy plaintext rows.
+- **Read path:** when `config_encrypted` is non-empty and an encryption key is configured, the app decrypts it and prefers that config; otherwise it unmarshals legacy plaintext `config`. A decrypt failure with the configured key is an error (generic load/save error to clients).
+- **Write path:** provider admin upsert requires a 32-byte key (missing → `503 provider configuration encryption unavailable`, no row change). Inside one transaction it locks the existing row, decrypts it if present, replaces the API key only when a non-empty `api_key` is supplied (empty/omitted preserves the stored key), requires a non-empty resulting key, encrypts the JSON config with a fresh nonce, writes `config = JSON_OBJECT()` and `config_encrypted = ciphertext`, clears `is_default` on the tenant's other providers, and marks this provider `is_default = 1` (or inserts a new row with `is_default = 1`).
+- **Masking:** API responses never return `api_key`. Summaries expose `provider`, `api_key_configured` (decrypted key non-empty), `api_key_last4` (last 4 chars only when key length > 4; omitted otherwise), `from_email`, and `from_name`.
+- **Usage on send:** the send path and retry worker fetch provider configs from MySQL per attempt, so provider updates apply to subsequent sends/retries.
+- **Key rotation:** only one `ENCRYPTION_KEY` is supported at a time; changing it makes existing `config_encrypted` rows unreadable, and `PUT /api/v1/providers/sendgrid` cannot decrypt/overwrite them. Reset affected rows (`config = JSON_OBJECT(), config_encrypted = NULL` or delete) and re-enter provider config under the new key; see the key rotation runbook in the [README](../../README.md). Back up keys in a secret manager; never commit them.
 
 ## Table: `outbox`
 
