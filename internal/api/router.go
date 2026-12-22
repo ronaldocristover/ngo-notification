@@ -7,6 +7,7 @@ import (
 	"github.com/gofiber/fiber/v2/middleware/recover"
 	"ngo-notification/internal/engine"
 	"ngo-notification/internal/intake"
+	"ngo-notification/internal/provider"
 	"ngo-notification/internal/ratelimit"
 	"ngo-notification/internal/repository"
 )
@@ -23,6 +24,8 @@ type routerOptions struct {
 	bodyLimit          int
 	readTimeout        time.Duration
 	writeTimeout       time.Duration
+	providerConfigRepo repository.ProviderConfigRepository
+	providerSender     provider.Provider
 }
 
 type RouterOption func(*routerOptions)
@@ -61,6 +64,13 @@ func WithIdempotency(repo repository.IdempotencyRepository, ttl time.Duration) R
 	return func(o *routerOptions) {
 		o.idempotencyRepo = repo
 		o.idempotencyTTL = ttl
+	}
+}
+
+func WithProviderAdmin(repo repository.ProviderConfigRepository, sender provider.Provider) RouterOption {
+	return func(o *routerOptions) {
+		o.providerConfigRepo = repo
+		o.providerSender = sender
 	}
 }
 
@@ -107,6 +117,13 @@ func NewRouter(
 	apiGroup := app.Group("/api/v1", authFailureMW, rateLimitMW, AuthMiddleware(tenantRepo))
 	apiGroup.Post("/send", handler.Send)
 	apiGroup.Get("/emails/:id", handler.GetStatus)
+
+	if cfg.providerConfigRepo != nil {
+		providerHandler := newProviderAdminHandler(cfg.providerConfigRepo, cfg.providerSender)
+		apiGroup.Get("/providers", providerHandler.ListProviders)
+		apiGroup.Put("/providers/sendgrid", providerHandler.UpsertSendGrid)
+		apiGroup.Post("/providers/sendgrid/test", providerHandler.TestSendGrid)
+	}
 
 	webhookGroup := app.Group("/webhooks")
 	webhookGroup.Post("/sendgrid", handler.WebhookSendGrid)

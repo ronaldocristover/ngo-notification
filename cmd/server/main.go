@@ -148,6 +148,7 @@ func main() {
 		api.WithWebhookVerifier(verifier),
 		api.WithHTTPLimits(cfg.HTTPBodyLimit, cfg.HTTPReadTimeout, cfg.HTTPWriteTimeout),
 		api.WithIdempotency(idempotencyRepo, cfg.IdempotencyTTL),
+		api.WithProviderAdmin(tenantRepo, provider.NewSendGrid()),
 	}
 	if cfg.RateLimitEnabled {
 		limiter := ratelimit.NewMySQLLimiter(db)

@@ -2,14 +2,27 @@ package repository
 
 import (
     "context"
+    "errors"
     "time"
 
     "ngo-notification/internal/domain"
 )
 
+var (
+    ErrProviderConfigNotFound     = errors.New("provider config not found")
+    ErrProviderAPIKeyRequired     = errors.New("provider api key required")
+    ErrEncryptionKeyUnavailable   = errors.New("provider config encryption unavailable")
+)
+
 type TenantRepository interface {
     FindByAPIKey(ctx context.Context, apiKey string) (*domain.Tenant, error)
     GetProviderConfigs(ctx context.Context, tenantID string) ([]domain.TenantProviderConfig, error)
+}
+
+type ProviderConfigRepository interface {
+    ListProviderConfigs(ctx context.Context, tenantID string) ([]domain.ProviderConfigSummary, error)
+    GetProviderConfig(ctx context.Context, tenantID, provider string) (*domain.TenantProviderConfig, error)
+    UpsertProviderConfig(ctx context.Context, tenantID, provider string, input domain.ProviderConfigInput) (*domain.ProviderConfigSummary, error)
 }
 
 type OutboxRepository interface {
