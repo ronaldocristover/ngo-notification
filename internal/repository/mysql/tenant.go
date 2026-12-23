@@ -37,6 +37,20 @@ func (r *TenantRepo) FindByAPIKey(ctx context.Context, apiKey string) (*domain.T
 	return &t, nil
 }
 
+func (r *TenantRepo) FindByID(ctx context.Context, id string) (*domain.Tenant, error) {
+	var t domain.Tenant
+	err := r.db.QueryRowContext(ctx,
+		`SELECT id, name, is_active, created_at, updated_at
+         FROM tenants
+         WHERE id = ?
+         LIMIT 1`, id,
+	).Scan(&t.ID, &t.Name, &t.IsActive, &t.CreatedAt, &t.UpdatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("find tenant by id: %w", err)
+	}
+	return &t, nil
+}
+
 func (r *TenantRepo) GetProviderConfigs(ctx context.Context, tenantID string) ([]domain.TenantProviderConfig, error) {
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT id, tenant_id, provider_name, config, config_encrypted, is_default, created_at

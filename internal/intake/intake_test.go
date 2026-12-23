@@ -82,6 +82,13 @@ func (r *memTenant) FindByAPIKey(_ context.Context, apiKey string) (*domain.Tena
 	return &domain.Tenant{ID: "t1", Name: "NGO", IsActive: true}, nil
 }
 
+func (r *memTenant) FindByID(_ context.Context, id string) (*domain.Tenant, error) {
+	if id != "t1" {
+		return nil, errors.New("not found")
+	}
+	return &domain.Tenant{ID: "t1", Name: "NGO", IsActive: true}, nil
+}
+
 func (r *memTenant) GetProviderConfigs(_ context.Context, _ string) ([]domain.TenantProviderConfig, error) {
 	return []domain.TenantProviderConfig{{
 		ID: "c1", TenantID: "t1", Provider: "mock", IsDefault: true,
@@ -92,6 +99,9 @@ func (r *memTenant) GetProviderConfigs(_ context.Context, _ string) ([]domain.Te
 type denyTenant struct{}
 
 func (denyTenant) FindByAPIKey(context.Context, string) (*domain.Tenant, error) {
+	return nil, errors.New("nope")
+}
+func (denyTenant) FindByID(context.Context, string) (*domain.Tenant, error) {
 	return nil, errors.New("nope")
 }
 func (denyTenant) GetProviderConfigs(context.Context, string) ([]domain.TenantProviderConfig, error) {

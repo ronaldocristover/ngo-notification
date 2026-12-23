@@ -23,11 +23,15 @@ func (r *fixedTenantRepo) FindByAPIKey(context.Context, string) (*domain.Tenant,
 	return r.tenant, r.err
 }
 
+func (r *fixedTenantRepo) FindByID(context.Context, string) (*domain.Tenant, error) {
+	return r.tenant, r.err
+}
+
 func (r *fixedTenantRepo) GetProviderConfigs(context.Context, string) ([]domain.TenantProviderConfig, error) {
 	return r.configs, r.cfgErr
 }
 
-func newProcWithRepo(repo repository.TenantRepository) (*Processor, *provider.MockProvider) {
+func newProcWithRepo(repo repository.TenantLookup) (*Processor, *provider.MockProvider) {
 	mock := provider.NewMock()
 	eng := engine.New(
 		map[string]provider.Provider{"mock": mock},
@@ -92,6 +96,26 @@ func TestProcess_ProviderFailure(t *testing.T) {
 	}
 	if Permanent(err) {
 		t.Fatal("provider failure should be transient")
+	}
+}
+
+func TestEnqueue_TenantLookup(t *testing.T) {
+	body := []byte(`{"email":{"to":["a@b.c"],"template_id":"local-welcome-en"}}`)
+	for _, tt := range []struct {
+		name     string
+		tenantID string
+		tenant   *domain.Tenant
+	}{
+		{name: "empty tenant", tenantID: ""},
+		{name: "inactive tenant", tenantID: "t1", tenant: &domain.Tenant{ID: "t1", IsActive: false}},
+		{name: "unknown tenant", tenantID: "missing"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p, _ := newProcWithRepo(&fixedTenantRepo{tenant: tt.tenant})
+			if _, err := p.Enqueue(context.Background(), tt.tenantID, "", body); !errors.Is(err, errs.ErrUnauthorized) {
+				t.Fatalf("expected unauthorized, got %v", err)
+			}
+		})
 	}
 }
 

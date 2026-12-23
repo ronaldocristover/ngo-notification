@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,14 +38,13 @@ func TestIntegration_EnsureStreamPublishConsume(t *testing.T) {
 		Header:  nats.Header{},
 		Data:    body,
 	}
-	msg.Header.Set("X-API-Key", "nats-test-key")
 	msg.Header.Set("Idempotency-Key", "nats-test-idem")
 	if _, err := client.JS.PublishMsg(ctx, msg); err != nil {
 		t.Fatalf("PublishMsg: %v", err)
 	}
 
 	type received struct {
-		apiKey         string
+		tenantID       string
 		idempotencyKey string
 		body           []byte
 	}
@@ -54,15 +54,15 @@ func TestIntegration_EnsureStreamPublishConsume(t *testing.T) {
 
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- Consume(consumeCtx, client.JS, nil, func(_ context.Context, apiKey, idempotencyKey string, payload []byte) error {
-			gotCh <- received{apiKey: apiKey, idempotencyKey: idempotencyKey, body: append([]byte(nil), payload...)}
+		errCh <- Consume(consumeCtx, client.JS, nil, func(_ context.Context, tenantID, idempotencyKey string, payload []byte) error {
+			gotCh <- received{tenantID: tenantID, idempotencyKey: idempotencyKey, body: append([]byte(nil), payload...)}
 			return nil
 		})
 	}()
 
 	select {
 	case got := <-gotCh:
-		if got.apiKey != "nats-test-key" || got.idempotencyKey != "nats-test-idem" || string(got.body) != string(body) {
+		if got.tenantID != strings.TrimPrefix(subject, TenantSubjectPrefix) || got.idempotencyKey != "nats-test-idem" || string(got.body) != string(body) {
 			t.Fatalf("unexpected message: %+v", got)
 		}
 	case <-time.After(5 * time.Second):

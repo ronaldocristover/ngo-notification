@@ -56,11 +56,11 @@ func TestIntegration_EnqueueIdempotency(t *testing.T) {
 	env := newIntakeIntegrationEnv(t)
 	ctx := context.Background()
 
-	first, err := env.proc.Enqueue(ctx, env.tenant.APIKey, "nats-key-1", []byte(intakeTestBody))
+	first, err := env.proc.Enqueue(ctx, env.tenant.ID, "nats-key-1", []byte(intakeTestBody))
 	if err != nil {
 		t.Fatalf("first Enqueue: %v", err)
 	}
-	second, err := env.proc.Enqueue(ctx, env.tenant.APIKey, "nats-key-1", []byte(intakeTestBody))
+	second, err := env.proc.Enqueue(ctx, env.tenant.ID, "nats-key-1", []byte(intakeTestBody))
 	if err != nil {
 		t.Fatalf("second Enqueue: %v", err)
 	}
@@ -82,7 +82,7 @@ func TestIntegration_EnqueueIdempotency(t *testing.T) {
 	}
 
 	diffBody := `{"email":{"to":["other@test.com"],"template_id":"local-welcome-en","variables":{"first_name":"Bo"}}}`
-	if _, err := env.proc.Enqueue(ctx, env.tenant.APIKey, "nats-key-1", []byte(diffBody)); !errors.Is(err, errs.ErrConflict) {
+	if _, err := env.proc.Enqueue(ctx, env.tenant.ID, "nats-key-1", []byte(diffBody)); !errors.Is(err, errs.ErrConflict) {
 		t.Fatalf("expected conflict, got %v", err)
 	}
 }

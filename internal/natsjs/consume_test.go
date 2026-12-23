@@ -214,10 +214,10 @@ func TestConsume_AckTermNak(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var gotKey string
+			var gotTenant string
 			var gotBody []byte
-			handle := func(_ context.Context, apiKey, idempotencyKey string, body []byte) error {
-				gotKey = apiKey
+			handle := func(_ context.Context, tenantID, idempotencyKey string, body []byte) error {
+				gotTenant = tenantID
 				gotBody = append([]byte(nil), body...)
 				return tt.handlerErr
 			}
@@ -226,17 +226,16 @@ func TestConsume_AckTermNak(t *testing.T) {
 			defer cancel()
 
 			headers := nats.Header{}
-			headers.Set("X-API-Key", "test-key")
 			headers.Set("Idempotency-Key", "idem-1")
 			msg := &fakeMsg{
 				headers: headers,
 				data:    []byte(`{"email":{"to":["a@b.c"]}}`),
-				subject: "notifications.inbound.app1",
+				subject: "notifications.inbound.t1",
 			}
 
 			fc.getHandler()(msg)
-			if gotKey != "test-key" {
-				t.Fatalf("api key: got %q", gotKey)
+			if gotTenant != "t1" {
+				t.Fatalf("tenant: got %q", gotTenant)
 			}
 			if string(gotBody) != `{"email":{"to":["a@b.c"]}}` {
 				t.Fatalf("body: got %q", gotBody)

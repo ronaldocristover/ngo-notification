@@ -2,14 +2,16 @@ package natsjs
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
 	"ngo-notification/internal/intake"
 )
 
-type Handler func(ctx context.Context, apiKey, idempotencyKey string, body []byte) error
+type Handler func(ctx context.Context, tenantID, idempotencyKey string, body []byte) error
 
 const handlerTimeout = 25 * time.Second
 
@@ -29,10 +31,17 @@ func Consume(ctx context.Context, js jetstream.JetStream, log *slog.Logger, hand
 	}
 
 	cc, err := cons.Consume(func(msg jetstream.Msg) {
-		apiKey := msg.Headers().Get("X-API-Key")
+		tenantID, subjectErr := tenantIDFromSubject(msg.Subject())
+		if subjectErr != nil {
+			log.Error("nats tenant subject rejected", "error", subjectErr, "subject", msg.Subject())
+			if terr := msg.Term(); terr != nil {
+				log.Error("nats term failed", "error", terr)
+			}
+			return
+		}
 		idempotencyKey := msg.Headers().Get("Idempotency-Key")
 		handleCtx, cancel := context.WithTimeout(context.Background(), handlerTimeout)
-		err := handle(handleCtx, apiKey, idempotencyKey, msg.Data())
+		err := handle(handleCtx, tenantID, idempotencyKey, msg.Data())
 		cancel()
 		if err == nil {
 			if aerr := msg.Ack(); aerr != nil {
@@ -61,4 +70,12 @@ func Consume(ctx context.Context, js jetstream.JetStream, log *slog.Logger, hand
 
 	<-ctx.Done()
 	return ctx.Err()
+}
+
+func tenantIDFromSubject(subject string) (string, error) {
+	tenantID, ok := strings.CutPrefix(subject, TenantSubjectPrefix)
+	if !ok || tenantID == "" || strings.Contains(tenantID, ".") {
+		return "", fmt.Errorf("invalid tenant subject %q", subject)
+	}
+	return tenantID, nil
 }

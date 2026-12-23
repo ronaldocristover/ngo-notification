@@ -33,9 +33,9 @@ type EmailRequest struct {
 }
 
 type Result struct {
-	InboxID  string
-	Provider string
-	OutboxID string
+	InboxID   string
+	Provider  string
+	OutboxID  string
 	Duplicate bool
 }
 
@@ -46,21 +46,52 @@ type storedResponse struct {
 
 type Processor struct {
 	Engine          *engine.Engine
-	TenantRepo      repository.TenantRepository
+	TenantRepo      repository.TenantLookup
 	IdempotencyRepo repository.IdempotencyRepository
 	IdempotencyTTL  time.Duration
 }
 
 func (p *Processor) Process(ctx context.Context, apiKey, idempotencyKey string, body []byte) (Result, error) {
-	return p.handle(ctx, apiKey, idempotencyKey, body, false)
+	tenant, err := p.tenantByAPIKey(ctx, apiKey)
+	if err != nil {
+		return Result{}, err
+	}
+	return p.handle(ctx, tenant, idempotencyKey, body, false)
 }
 
-func (p *Processor) Enqueue(ctx context.Context, apiKey, idempotencyKey string, body []byte) (Result, error) {
-	return p.handle(ctx, apiKey, idempotencyKey, body, true)
+func (p *Processor) Enqueue(ctx context.Context, tenantID, idempotencyKey string, body []byte) (Result, error) {
+	tenant, err := p.tenantByID(ctx, tenantID)
+	if err != nil {
+		return Result{}, err
+	}
+	return p.handle(ctx, tenant, idempotencyKey, body, true)
 }
 
-func (p *Processor) handle(ctx context.Context, apiKey, idempotencyKey string, body []byte, async bool) (Result, error) {
-	tenant, email, requestKey, requestHash, err := p.prepare(ctx, apiKey, body)
+func (p *Processor) tenantByAPIKey(ctx context.Context, apiKey string) (*domain.Tenant, error) {
+	if apiKey == "" {
+		return nil, errs.ErrUnauthorized
+	}
+	tenant, err := p.TenantRepo.FindByAPIKey(ctx, apiKey)
+	return activeTenant(tenant, err)
+}
+
+func (p *Processor) tenantByID(ctx context.Context, tenantID string) (*domain.Tenant, error) {
+	if tenantID == "" {
+		return nil, errs.ErrUnauthorized
+	}
+	tenant, err := p.TenantRepo.FindByID(ctx, tenantID)
+	return activeTenant(tenant, err)
+}
+
+func activeTenant(tenant *domain.Tenant, err error) (*domain.Tenant, error) {
+	if err != nil || tenant == nil || !tenant.IsActive {
+		return nil, errs.ErrUnauthorized
+	}
+	return tenant, nil
+}
+
+func (p *Processor) handle(ctx context.Context, tenant *domain.Tenant, idempotencyKey string, body []byte, async bool) (Result, error) {
+	email, requestKey, requestHash, err := p.prepare(tenant, body)
 	if err != nil {
 		return Result{}, err
 	}
@@ -152,24 +183,13 @@ func (p *Processor) dispatch(ctx context.Context, email *domain.Email, async boo
 	return result, err
 }
 
-func (p *Processor) prepare(ctx context.Context, apiKey string, body []byte) (*domain.Tenant, *domain.Email, string, string, error) {
-	if apiKey == "" {
-		return nil, nil, "", "", errs.ErrUnauthorized
-	}
-	tenant, err := p.TenantRepo.FindByAPIKey(ctx, apiKey)
-	if err != nil || tenant == nil {
-		return nil, nil, "", "", errs.ErrUnauthorized
-	}
-	if !tenant.IsActive {
-		return nil, nil, "", "", errs.ErrUnauthorized
-	}
-
+func (p *Processor) prepare(tenant *domain.Tenant, body []byte) (*domain.Email, string, string, error) {
 	var req Request
 	if err := json.Unmarshal(body, &req); err != nil {
-		return nil, nil, "", "", fmt.Errorf("%w: %v", errs.ErrInvalidPayload, err)
+		return nil, "", "", fmt.Errorf("%w: %v", errs.ErrInvalidPayload, err)
 	}
 	if len(req.Email.To) == 0 || req.Email.TemplateID == "" {
-		return nil, nil, "", "", fmt.Errorf("%w: email.to and email.template_id are required", errs.ErrInvalidPayload)
+		return nil, "", "", fmt.Errorf("%w: email.to and email.template_id are required", errs.ErrInvalidPayload)
 	}
 
 	email := &domain.Email{
@@ -185,7 +205,7 @@ func (p *Processor) prepare(ctx context.Context, apiKey string, body []byte) (*d
 	if localtpl.IsLocal(req.Email.TemplateID) {
 		rendered, err := localtpl.Render(req.Email.TemplateID, req.Email.Variables)
 		if err != nil {
-			return nil, nil, "", "", fmt.Errorf("%w: %v", errs.ErrInvalidPayload, err)
+			return nil, "", "", fmt.Errorf("%w: %v", errs.ErrInvalidPayload, err)
 		}
 		email.Subject = rendered.Subject
 		email.HTMLBody = rendered.HTMLBody
@@ -195,7 +215,7 @@ func (p *Processor) prepare(ctx context.Context, apiKey string, body []byte) (*d
 	}
 
 	sum := sha256.Sum256(body)
-	return tenant, email, req.IdempotencyKey, hex.EncodeToString(sum[:]), nil
+	return email, req.IdempotencyKey, hex.EncodeToString(sum[:]), nil
 }
 
 func Permanent(err error) bool {

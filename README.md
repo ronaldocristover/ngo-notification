@@ -96,7 +96,7 @@ curl -H "X-API-Key: dev-notify-key" \
 open http://localhost:8025
 ```
 
-Set `NATS_URL` (compose sets `nats://nats:4222`) so the JetStream consumer reads `notifications.inbound.>`. Point master-be worker at the same NATS cluster and `NOTIFY_API_KEY=dev-notify-key`. See [ADR 0001](docs/adr/0001-nats-inbound-intake-and-local-smtp-templates.md).
+Set `NATS_URL` (compose sets `nats://nats:4222`) so the JetStream consumer reads `notifications.inbound.>`. Point the master-be worker at the same NATS cluster and set its `NOTIFY_TENANT_ID` to this tenant's ID; NATS carries the tenant ID in the subject and no API key. Restrict publish/subscribe on `notifications.inbound.>` with NATS auth and ACLs. See [ADR 0001](docs/adr/0001-nats-inbound-intake-and-local-smtp-templates.md).
 
 ### Local Development
 
@@ -120,9 +120,16 @@ make test-cover
 go vet ./...
 make build
 
-# Dev environment (MySQL + MailHog + auto-migrate)
-make dev
-```
+ # Dev environment (MySQL + MailHog + auto-migrate)
+ make dev
+ ```
+
+### Code comments
+
+Source comments are forbidden in Go files under `cmd/` and `internal/`. `TestNoSourceComments` in
+`internal/commentpolicy/comments_test.go` (part of `go test ./...`) allows only tooling directives:
+`go:build`, `go:embed`, `nolint`, `line`, `export`, `+build`, `Code generated`. Explain intent in
+names, tests and the PR description, not comments.
 
 ### Notification Test Script
 

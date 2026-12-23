@@ -10,9 +10,11 @@ import (
 )
 
 const (
-	StreamName    = "NOTIFICATIONS"
-	StreamSubject = "notifications.inbound.>"
-	ConsumerName  = "notify-inbound"
+	StreamName          = "NOTIFICATIONS"
+	StreamPrefix        = "notifications.inbound"
+	StreamSubject       = StreamPrefix + ".>"
+	TenantSubjectPrefix = StreamPrefix + "."
+	ConsumerName        = "notify-inbound"
 )
 
 type Client struct {

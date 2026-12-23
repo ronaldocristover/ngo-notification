@@ -105,8 +105,8 @@ func main() {
 		}
 		go func() {
 			slog.Info("nats inbound consumer starting", "url", cfg.NATSURL)
-			err := natsjs.Consume(ctx, nc.JS, slog.Default(), func(c context.Context, apiKey, idempotencyKey string, body []byte) error {
-				_, err := proc.Enqueue(c, apiKey, idempotencyKey, body)
+			err := natsjs.Consume(ctx, nc.JS, slog.Default(), func(c context.Context, tenantID, idempotencyKey string, body []byte) error {
+				_, err := proc.Enqueue(c, tenantID, idempotencyKey, body)
 				return err
 			})
 			if err != nil && ctx.Err() == nil {
