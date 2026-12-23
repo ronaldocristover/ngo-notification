@@ -117,7 +117,6 @@ func TestGetStatus_OK(t *testing.T) {
     }
 }
 
-// ── Test helpers ──
 
 func newTestApp(eng *engine.Engine, repos *testRepos) *fiber.App {
     app := fiber.New()

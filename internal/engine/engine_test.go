@@ -153,7 +153,6 @@ func TestEngine_RetryOutbox_MaxRetries(t *testing.T) {
     }
 }
 
-// ── In-memory repository implementations ──
 
 type memoryRepos struct {
     tenant   *memTenantRepo

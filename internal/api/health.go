@@ -9,15 +9,11 @@ import (
 
 const healthCheckTimeout = 2 * time.Second
 
-// HealthChecks holds dependency probes. Database is required; NATS is nil when
-// NATS_URL is not configured and is reported as disabled.
 type HealthChecks struct {
 	Database func(ctx context.Context) error
 	NATS     func(ctx context.Context) error
 }
 
-// NewHealthHandler reports dependency status. It returns 503 when the database
-// is unavailable or when a configured NATS dependency is disconnected.
 func NewHealthHandler(checks HealthChecks) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		ctx, cancel := context.WithTimeout(c.UserContext(), healthCheckTimeout)
